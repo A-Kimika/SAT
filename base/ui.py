@@ -10,6 +10,7 @@ import math
 # window and plot data
 
 class plotArgs:
+	fig 	= 	None
 	win	=	None
 	ax	=	None
 	line	=	None
@@ -23,6 +24,10 @@ class state:
 	xlimit	=	0
 
 # initial variables
+
+R_EARTH = 6371000 # Radius of Earth in meters
+
+orbitView = False
 
 states = []
 
@@ -80,6 +85,23 @@ def cycleState():
 	if len(states) != 0:
 		currentState = states[stateIndex]
 
+def switchOrbitView():
+	global orbitView
+	if orbitView:
+		orbitView = False
+	else:
+		orbitView = True
+
+
+def orbitPlot(args):
+	global orbitView
+
+	plt.Circle((0, 0), R_EARTH, figure = args.fig, color='orange', fill=True, label='Earth Surface')
+	
+	args.canvas.draw_idle()
+	args.win.after(16, lambda: orbitPlot(args))
+
+
 # draw the currently shown plot, accepts window data structure
 
 def plot(args):
@@ -87,7 +109,7 @@ def plot(args):
 	global colour
 
 	args.ax.patch.set_facecolor(colour)
-	
+
 	if (len(currentState.x) >= 1) and (len(currentState.y) >= 1):
 		n = currentState.x[len(currentState.x)-1]
 		if n > currentState.xlimit:
@@ -113,8 +135,15 @@ def plot(args):
 
 		args.line.set_data(x, y)
 
-		args.canvas.draw_idle()
+	args.canvas.draw_idle()
 	args.win.after(16, lambda: plot(args))
+
+# Function to draw the Earth's slice at a given Z coordinate
+def draw_earth_slice(z):
+	slice_radius = (R_EARTH**2 - z**2)**0.5 if abs(z) <= R_EARTH else 0
+	earth_slice = plt.Circle((0, 0), slice_radius, color='orange', fill=False, linestyle='--', label='Earth Slice at Z')
+	return earth_slice
+	
 
 # main window loop
 # accepts the UI elements that need updating
@@ -178,32 +207,47 @@ def window():
 
 	global applicationRunning
 
-	fig, ax = plt.subplots()
-	line,   = ax.plot([], [])
-
 	window = Tk()
 
 	window.title('uwu')
-	window.geometry("800x600")
-	window.minsize(800, 600)
+	window.geometry("1200x600")
+	window.minsize(1200, 600)
 
 	window.configure(background='white')
 
-	window.rowconfigure(0, weight=2, minsize = 400)
+	window.rowconfigure(0, weight=10, minsize = 400)
 	window.rowconfigure(1, weight=1, minsize = 40)
-	window.rowconfigure(2, weight=1, minsize = 80)
-	window.rowconfigure(3, weight=1, minsize = 80)
+	window.rowconfigure(2, weight=2, minsize = 80)
+	window.rowconfigure(3, weight=2, minsize = 80)
 
-	window.columnconfigure(0, weight=1)
-	window.columnconfigure(1, weight=1)
-	window.columnconfigure(2, weight=1)
-	window.columnconfigure(3, weight=1)
+	window.columnconfigure(0, weight=1,  minsize = 200)
+	window.columnconfigure(1, weight=1,  minsize = 200)
+	window.columnconfigure(2, weight=1,  minsize = 200)
+	window.columnconfigure(3, weight=1,  minsize = 600)
+
+	# Command
 
 	cmd = Entry()
 	cmd.grid(row=1, column=0, columnspan=2, padx=5, pady=5, sticky=N + S + E + W)
-		
-	infoLabel = Label(window, text = "Commands:\n\nsetPeriod:'n' (secs)\nsetAlarm.T:'n' (C°)\nsetAngle:'n' (°)", font=("Courier", 12))
-	infoLabel.grid(row=0, column=3, rowspan=4, padx=5, pady=5, sticky=N)
+	
+	command_frame = LabelFrame(window, text = 'commands')
+	command_frame.grid(row=1, rowspan=3, column=3, padx=0, pady=0, sticky=N + W)
+
+	command_frame.rowconfigure(0, weight=1)
+	command_frame.rowconfigure(1, weight=1)
+	command_frame.rowconfigure(2, weight=1)
+	command_frame.rowconfigure(3, weight=1)
+
+	command_1 = Label(command_frame, text = "setPeriod:'n' (secs)", font=("Courier", 12))
+	command_1.grid(row=0, column=1, padx=1, pady=1, sticky=N + W)
+
+	command_2 = Label(command_frame, text = "setAlarm.T:'n' (C°)", font=("Courier", 12))
+	command_2.grid(row=1, column=1, padx=1, pady=1, sticky=N + W)
+
+	command_3 = Label(command_frame, text = "setAngle:'n' (°)", font=("Courier", 12))
+	command_3.grid(row=2, column=1, padx=1, pady=1, sticky=N + W)
+
+	# Control
 
 	startButton = Button(window, text="START", bg='green', fg="white",command=lambda: send("SS:1", True))
 	startButton.grid(row=2, column=0, padx=5, pady=5, sticky=N + S + E + W)
@@ -217,7 +261,7 @@ def window():
 	sendButton = Button(window, text="EXEC", bg='yellow', fg="black", command=lambda: command(cmd.get()))
 	sendButton.grid(row=1, column=2, padx=5, pady=5, sticky=N + S + E + W)
 
-	A_Button = Button(window, text="A", bg='grey', fg="white")  
+	A_Button = Button(window, text="A", bg='grey', fg="white", command=lambda: switchOrbitView())  
 	A_Button.grid(row=3, column=0, padx=5, pady=5, sticky=N + S + E + W)
 
 	B_Button = Button(window, text="B", bg='grey', fg="white")  
@@ -226,27 +270,70 @@ def window():
 	AVG_Button = Button(window, text="AVERAGE  (local)", bg='blue', fg="white", command=lambda: setAvgState(AVG_Button))
 	AVG_Button.grid(row=3, column=2, padx=5, pady=5, sticky=N + S + E + W)
 
-	picture_frame = LabelFrame(window, text = 'plot')
-	picture_frame.grid(row=0, column=0, columnspan=3, padx=0, pady=0, sticky=N + S + E + W)
+	# Plot Plot
 
-	picture_frame.rowconfigure(0, weight=1)
-	picture_frame.columnconfigure(0, weight=1)
+	plot_picture_frame = LabelFrame(window, text = 'plot')
+	plot_picture_frame.grid(row=0, column=0, columnspan=3, padx=0, pady=0, sticky=N + S + E + W)
 
-	canvas = FigureCanvasTkAgg(fig, master=picture_frame)
-	canvas.draw()
+	plot_picture_frame.rowconfigure(0, weight=1)
+	plot_picture_frame.columnconfigure(0, weight=1)
 
-	canvas_widget = canvas.get_tk_widget()
-	canvas_widget.grid(row=0, column=0, padx=0, pady=0, sticky=N + S + E + W)
+	
+	plotFig, plotAx = plt.subplots()
+	plotLine,   = plotAx.plot([], [])
+
+	plotCanvas = FigureCanvasTkAgg(plotFig, master=plot_picture_frame)
+	plotCanvas.draw()
+
+	plot_canvas_widget = plotCanvas.get_tk_widget()
+	plot_canvas_widget.grid(row=0, column=0, padx=0, pady=0, columnspan=3, sticky=N + S + E + W)
 
 	pArgs = plotArgs()
 
 	pArgs.win = window
-	pArgs.ax = ax
-	pArgs.line = line
-	pArgs.canvas = canvas
+	pArgs.ax = plotAx
+	pArgs.line = plotLine
+	pArgs.canvas = plotCanvas
+
+	# Orbit Plot
+
+	orbit_picture_frame = LabelFrame(window, text = 'orbit')
+	orbit_picture_frame.grid(row=0, column=3, padx=0, pady=0, sticky=N + S)
+
+	orbit_picture_frame.rowconfigure(0, weight=1)
+	orbit_picture_frame.columnconfigure(0, weight=1)
+
+
+	orbitFig, orbitAx = plt.subplots()
+	orbitLine,   = orbitAx.plot([], [])
+
+	orbitCanvas = FigureCanvasTkAgg(orbitFig, master=orbit_picture_frame)
+	orbitCanvas.draw()
+
+	orbit_canvas_widget = orbitCanvas.get_tk_widget()
+	orbit_canvas_widget.grid(row=0, column=3, padx=0, pady=0, sticky=N + S)
+
+	opArgs = plotArgs()
+
+	opArgs.fig = orbitFig
+	opArgs.win = window
+	opArgs.ax = orbitAx
+	opArgs.line = orbitLine
+	opArgs.canvas = orbitCanvas
+
+	orbitAx.set_aspect('equal', 'box')
+	orbitAx.set_xlim(-7e6, 7e6)
+	orbitAx.set_ylim(-7e6, 7e6)
+	orbitAx.set_xlabel('X (meters)')
+	orbitAx.set_ylabel('Y (meters)')
+	orbitAx.set_title('Satellite Equatorial Orbit (View from North Pole)')
+	orbitAx.grid(True)
+
+	# loops
 
 	loop(window, startButton, stopButton, sendButton)
 	plot(pArgs)
+	orbitPlot(opArgs)
 
 	window.mainloop()
 	applicationRunning = False
