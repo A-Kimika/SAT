@@ -23,6 +23,11 @@ class state:
 	ylimit	=	0
 	xlimit	=	0
 
+class v3:
+	xs	=	None
+	ys	=	None
+	zs	=	None
+
 # initial variables
 
 R_EARTH = 6371000 # Radius of Earth in meters
@@ -43,6 +48,11 @@ avgCalculation = "local"
 colour = "white"
 
 device = '/dev/ttyACM0'
+
+satPos = v3()
+satPos.xs = []
+satPos.ys = []
+satPos.zs = []
 
 # switch for the average calculation handling
 # accepts the button to update the text with the current status
@@ -93,13 +103,20 @@ def switchOrbitView():
 		orbitView = True
 
 
-def orbitPlot(args):
+def orbitPlot(args, orbit_plot, last_point_plot):
 	global orbitView
+	global satPos
 
-	plt.Circle((0, 0), R_EARTH, figure = args.fig, color='orange', fill=True, label='Earth Surface')
-	
+	# Update the plot
+	if(len(satPos.xs) > 0 and len(satPos.ys) > 0):
+		orbit_plot.set_data(satPos.xs, satPos.ys)
+		last_point_plot.set_offsets([satPos.xs[-1], satPos.ys[-1]]) # Update the last point
+
+	earth = plt.Circle((0, 0), R_EARTH, color='green', fill=True, label='Earth Surface')
+	args.ax.add_artist(earth)
+
 	args.canvas.draw_idle()
-	args.win.after(16, lambda: orbitPlot(args))
+	args.win.after(16, lambda: orbitPlot(args, orbit_plot, last_point_plot))
 
 
 # draw the currently shown plot, accepts window data structure
@@ -108,6 +125,7 @@ def plot(args):
 	global currentState
 	global colour
 
+	args.ax.grid(True)
 	args.ax.patch.set_facecolor(colour)
 
 	if (len(currentState.x) >= 1) and (len(currentState.y) >= 1):
@@ -136,14 +154,7 @@ def plot(args):
 		args.line.set_data(x, y)
 
 	args.canvas.draw_idle()
-	args.win.after(16, lambda: plot(args))
-
-# Function to draw the Earth's slice at a given Z coordinate
-def draw_earth_slice(z):
-	slice_radius = (R_EARTH**2 - z**2)**0.5 if abs(z) <= R_EARTH else 0
-	earth_slice = plt.Circle((0, 0), slice_radius, color='orange', fill=False, linestyle='--', label='Earth Slice at Z')
-	return earth_slice
-	
+	args.win.after(16, lambda: plot(args))	
 
 # main window loop
 # accepts the UI elements that need updating
@@ -185,8 +196,8 @@ def command(cmd):
 	if cmd.startswith("setAngle:"):
 		send("O:" + cmd.strip("setAngle:"), True)
 
-	if cmd.startswith("setAlarm.T:"):
-		tmpAlarm = float(cmd.strip("setAlarm.T:"))
+	if cmd.startswith("setAlarm:"):
+		tmpAlarm = float(cmd.strip("setAlarm:"))
 
 # send a message over serial, terminating ';' is added at the end
 # accepts the message string and the wait flag
@@ -231,21 +242,24 @@ def window():
 	cmd.grid(row=1, column=0, columnspan=2, padx=5, pady=5, sticky=N + S + E + W)
 	
 	command_frame = LabelFrame(window, text = 'commands')
-	command_frame.grid(row=1, rowspan=3, column=3, padx=0, pady=0, sticky=N + W)
+	command_frame.grid(row=2, rowspan=2, column=2, padx=0, pady=0, sticky=N + W + E + S)
 
 	command_frame.rowconfigure(0, weight=1)
 	command_frame.rowconfigure(1, weight=1)
 	command_frame.rowconfigure(2, weight=1)
 	command_frame.rowconfigure(3, weight=1)
 
-	command_1 = Label(command_frame, text = "setPeriod:'n' (secs)", font=("Courier", 12))
+	command_1 = Label(command_frame, text = "setPeriod:'n' (s)", font=("Courier", 12))
 	command_1.grid(row=0, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_2 = Label(command_frame, text = "setAlarm.T:'n' (C°)", font=("Courier", 12))
+	command_2 = Label(command_frame, text = "setAlarm:'n'  (C°)", font=("Courier", 12))
 	command_2.grid(row=1, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_3 = Label(command_frame, text = "setAngle:'n' (°)", font=("Courier", 12))
+	command_3 = Label(command_frame, text = "setAngle:'n'  (°)", font=("Courier", 12))
 	command_3.grid(row=2, column=1, padx=1, pady=1, sticky=N + W)
+
+	command_last = Label(command_frame, text = "...", font=("Courier", 12))
+	command_last.grid(row=3, column=1, padx=1, pady=1, sticky=N)
 
 	# Control
 
@@ -256,19 +270,13 @@ def window():
 	stopButton.grid(row=2, column=1, padx=5, pady=5, sticky=N + S + E + W)
 
 	plotButon = Button(window, text="NEXT PLOT", bg='purple', fg="white",command=cycleState)
-	plotButon.grid(row=2, column=2, padx=5, pady=5, sticky=N + S + E + W)
+	plotButon.grid(row=3, column=1, padx=5, pady=5, sticky=N + S + E + W)
 	
 	sendButton = Button(window, text="EXEC", bg='yellow', fg="black", command=lambda: command(cmd.get()))
 	sendButton.grid(row=1, column=2, padx=5, pady=5, sticky=N + S + E + W)
 
-	A_Button = Button(window, text="A", bg='grey', fg="white", command=lambda: switchOrbitView())  
-	A_Button.grid(row=3, column=0, padx=5, pady=5, sticky=N + S + E + W)
-
-	B_Button = Button(window, text="B", bg='grey', fg="white")  
-	B_Button.grid(row=3, column=1, padx=5, pady=5, sticky=N + S + E + W)
-
 	AVG_Button = Button(window, text="AVERAGE  (local)", bg='blue', fg="white", command=lambda: setAvgState(AVG_Button))
-	AVG_Button.grid(row=3, column=2, padx=5, pady=5, sticky=N + S + E + W)
+	AVG_Button.grid(row=3, column=0, padx=5, pady=5, sticky=N + S + E + W)
 
 	# Plot Plot
 
@@ -322,18 +330,21 @@ def window():
 	opArgs.canvas = orbitCanvas
 
 	orbitAx.set_aspect('equal', 'box')
-	orbitAx.set_xlim(-7e6, 7e6)
-	orbitAx.set_ylim(-7e6, 7e6)
+	orbitAx.set_xlim(-9e6, 9e6)
+	orbitAx.set_ylim(-9e6, 9e6)
 	orbitAx.set_xlabel('X (meters)')
 	orbitAx.set_ylabel('Y (meters)')
 	orbitAx.set_title('Satellite Equatorial Orbit (View from North Pole)')
 	orbitAx.grid(True)
 
+	orbit_plot, = orbitAx.plot([], [], 'bo-', label='Satellite Orbit', markersize=2) # Line for the orbit with smaller markers
+	last_point_plot = orbitAx.scatter([], [], color='red', s=50, label='Last Point') # Scatter plot for the last point
+
 	# loops
 
 	loop(window, startButton, stopButton, sendButton)
 	plot(pArgs)
-	orbitPlot(opArgs)
+	orbitPlot(opArgs, orbit_plot, last_point_plot)
 
 	window.mainloop()
 	applicationRunning = False
@@ -490,6 +501,15 @@ while applicationRunning and receiverConnected:
 									if avgCalculation == "local":
 										stateAVGDistance.x.append(len(stateAVGDistance.x))
 										stateAVGDistance.y.append(avgPlot(stateDistance))
+								case "X":
+									X = float(entry.strip("X:"))
+									satPos.xs.append(X)
+								case "Y":
+									Y = float(entry.strip("Y:"))
+									satPos.ys.append(Y)
+								case "Z":
+									Z = float(entry.strip("Z:"))
+									satPos.zs.append(Z)
 		except:
 			print(f"could not decode input")
 
