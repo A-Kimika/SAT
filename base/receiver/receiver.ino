@@ -25,12 +25,14 @@ void loop() {
     };
 
     for(int i = 0; i < count; i++) {
-      if(buf[i] == "ARM:1") {
+      if(buf[i] == "{ARM:1}") {
           digitalWrite(13, HIGH);
-      } else if(buf[i] == "ARM:0") {
+      } else if(buf[i] == "{ARM:0}") {
           digitalWrite(13, LOW);
       } else {
-        SAT.println(buf[i]);
+        if(buf[i] != "") {
+          SAT.println(buf[i]);
+        };
       };
     };
   };

@@ -1,6 +1,7 @@
 import sys
 import serial
 import time
+from datetime import datetime
 import threading
 from tkinter import *
 import matplotlib.pyplot as plt
@@ -28,6 +29,12 @@ class v3:
 	ys	=	None
 	zs	=	None
 
+
+class event:
+	date 	    =	None
+	eventType   =	None
+	description =	None
+
 # initial variables
 
 R_EARTH = 6371000 # Radius of Earth in meters
@@ -48,24 +55,38 @@ avgCalculation = "local"
 colour = "white"
 
 device = '/dev/ttyACM0'
+logFile = './event.log'
 
 satPos = v3()
 satPos.xs = []
 satPos.ys = []
 satPos.zs = []
 
+def newEvent(eventType, description):
+	ev = event()
+	ev.date = datetime.now().strftime("%m/%d/%Y, %H:%M:%S")
+	ev.eventType = eventType
+	ev.description = description
+
+	f = open(logFile, "a")
+	logStr = "[" + ev.date + "]\n{\n	TYPE: " + ev.eventType + ";\n	DESC: " + ev.description + ";\n}\n"         
+	f.write(logStr)
+	f.close()
+
 # switch for the average calculation handling
 # accepts the button to update the text with the current status
 
 def setAvgState(btn):
 	global avgCalculation
-	
+
 	if avgCalculation == "local":
+		newEvent("info" , "now using remote average calculation")
 		avgCalculation = "remote"
 		send("CTM:1",True)
 		btn.configure(text = "AVERAGE (remote)", bg='orange')
 
 	elif avgCalculation == "remote":
+		newEvent("info" , "now using local average calculation")
 		avgCalculation = "local"	
 		send("CTM:0",True)
 		btn.configure(text = "AVERAGE   (local)", bg='blue')
@@ -102,6 +123,13 @@ def switchOrbitView():
 	else:
 		orbitView = True
 
+def start():
+	newEvent("info" , "start data transmission")
+	send("SS:1", True)
+
+def stop():
+	newEvent("info" , "stop data transmission")
+	send("SS:0", True)
 
 def orbitPlot(args, orbit_plot, last_point_plot):
 	global orbitView
@@ -190,21 +218,29 @@ def loop(win, start, stop, send):
 
 def command(cmd):
 	global tmpAlarm
+	newEvent("info" , "ran command: '" + cmd + "'")
+
 	if cmd.startswith("setPeriod:"):
-		send("V:" + cmd.strip("setPeriod:"), True)
+		send("V:" + cmd.removeprefix("setPeriod:"), True)
+
+	if cmd.startswith("scan:"):
+		send("SCAN:" + cmd.removeprefix("scan:"), True)
 
 	if cmd.startswith("setAngle:"):
-		send("O:" + cmd.strip("setAngle:"), True)
+		send("O:" + cmd.removeprefix("setAngle:"), True)
 
 	if cmd.startswith("setAlarm:"):
-		tmpAlarm = float(cmd.strip("setAlarm:"))
+		tmpAlarm = float(cmd.removeprefix("setAlarm:"))
+
+	if cmd.startswith("log:"):
+		newEvent("note" , cmd.removeprefix("log:"))
 
 # send a message over serial, terminating ';' is added at the end
 # accepts the message string and the wait flag
 
 def send(msg, wait):
 	global satteliteWaiting
-	msg = msg + ";"
+	msg = "{" + msg + "}" + ";"
 
 	if wait:
 		satteliteWaiting = wait
@@ -215,6 +251,7 @@ def send(msg, wait):
 
 def window():
 	print("main window starting...")
+	newEvent("info" , "session start")
 
 	global applicationRunning
 
@@ -263,10 +300,10 @@ def window():
 
 	# Control
 
-	startButton = Button(window, text="START", bg='green', fg="white",command=lambda: send("SS:1", True))
+	startButton = Button(window, text="START", bg='green', fg="white",command=lambda: start())
 	startButton.grid(row=2, column=0, padx=5, pady=5, sticky=N + S + E + W)
 
-	stopButton = Button(window, text="STOP", bg='red', fg="white",command=lambda: send("SS:0", True))
+	stopButton = Button(window, text="STOP", bg='red', fg="white",command=lambda: stop())
 	stopButton.grid(row=2, column=1, padx=5, pady=5, sticky=N + S + E + W)
 
 	plotButon = Button(window, text="NEXT PLOT", bg='purple', fg="white",command=cycleState)
@@ -347,6 +384,8 @@ def window():
 	orbitPlot(opArgs, orbit_plot, last_point_plot)
 
 	window.mainloop()
+
+	newEvent("info" , "session end")
 	applicationRunning = False
 
 # runtime variables
@@ -371,6 +410,7 @@ try:
 	print(mySerial)
 except:
 	print(f"could not open '{device}'")
+	newEvent("error" , "could not open device: " + device)
 	receiverConnected = False
 
 threadRecepcion = threading.Thread (target = window)
@@ -436,7 +476,8 @@ while applicationRunning and receiverConnected:
 	sendPeriod = 5
 
 	if responseTimer >= 5:
-		send("ARM:1", False)
+		if satteliteConnected:
+			newEvent("info" , "satellite connection lost")
 		print("Sattelite response timeout")
 		satteliteConnected = False
 		satteliteWaiting = False
@@ -454,12 +495,15 @@ while applicationRunning and receiverConnected:
 				match line:
 					case "RDY":
 						receiverReady = True
-					case "T":
+					case "K":
 						responseTimer = 0
+						if not satteliteConnected:
+							newEvent("info" , "satellite connected")
 						satteliteConnected = True
 					case "R":
 						satteliteWaiting = False
 					case "ERROR":
+						newEvent("error" , "satellite data error")
 						satteliteError = True
 						errorTimer = 0
 					case _:
@@ -469,7 +513,7 @@ while applicationRunning and receiverConnected:
 								case "M":
 									match entry[1]:
 										case "T":
-											AT = float(entry.strip("MT:"))
+											AT = float(entry.removeprefix("MT:"))
 											stateAVGTMP.x.append(len(stateAVGTMP.x))
 											stateAVGTMP.y.append(AT)
 										case "H":
@@ -478,7 +522,7 @@ while applicationRunning and receiverConnected:
 											stateAVGHUM.y.append(AH)
 								case "T":
 									i = len(stateTMP.x)
-									T = float(entry.strip("T:"))
+									T = float(entry.removeprefix("T:"))
 									stateTMP.x.append(i)
 									stateTMP.y.append(T)
 									if avgCalculation == "local":
@@ -487,7 +531,7 @@ while applicationRunning and receiverConnected:
 
 								case "H":
 									j = len(stateHUM.x)
-									H = float(entry.strip("H:"))
+									H = float(entry.removeprefix("H:"))
 									stateHUM.x.append(j)
 									stateHUM.y.append(H)
 									if avgCalculation == "local":
@@ -495,23 +539,24 @@ while applicationRunning and receiverConnected:
 										stateAVGHUM.y.append(avgPlot(stateHUM))
 								case "D":
 									j = len(stateDistance.x)
-									D = float(entry.strip("D:"))
+									D = float(entry.removeprefix("D:"))
 									stateDistance.x.append(j)
 									stateDistance.y.append(D)
 									if avgCalculation == "local":
 										stateAVGDistance.x.append(len(stateAVGDistance.x))
 										stateAVGDistance.y.append(avgPlot(stateDistance))
 								case "X":
-									X = float(entry.strip("X:"))
+									X = float(entry.removeprefix("X:"))
 									satPos.xs.append(X)
 								case "Y":
-									Y = float(entry.strip("Y:"))
+									Y = float(entry.removeprefix("Y:"))
 									satPos.ys.append(Y)
 								case "Z":
-									Z = float(entry.strip("Z:"))
+									Z = float(entry.removeprefix("Z:"))
 									satPos.zs.append(Z)
 		except:
 			print(f"could not decode input")
+			newEvent("error" , "could not decode input")
 
 	if alarmTimer >= 1:
 		ATlen = len(stateAVGTMP.y)
@@ -520,6 +565,7 @@ while applicationRunning and receiverConnected:
 			c2 = stateAVGTMP.y[ATlen - 2] > tmpAlarm
 			c3 = stateAVGTMP.y[ATlen - 3] > tmpAlarm
 			if(c1 and c2 and c3):
+				newEvent("warning" , "average temperature reached: " + str(tmpAlarm))
 				alarmOn = True
 			else:
 				alarmOn = False
