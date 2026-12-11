@@ -9,6 +9,7 @@ void setup() {
 }
 
 void loop() {
+  Serial.println("{C:239}");
   Serial.println("{RDY}");
   String cmd = Serial.readString();
   

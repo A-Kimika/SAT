@@ -37,6 +37,9 @@ class event:
 
 # initial variables
 
+logLines = []
+logPos = 0
+
 R_EARTH = 6371000 # Radius of Earth in meters
 
 orbitView = False
@@ -62,6 +65,29 @@ satPos.xs = []
 satPos.ys = []
 satPos.zs = []
 
+# checksum calculation
+
+def checksum(data):
+	data = data.encode("ascii")
+	cs = 0
+	for i in range(0, len(data)):
+		cs += data[i]
+		cs = cs % 256
+	return cs
+
+# load previous log entries
+
+def loadEvents():
+	try:
+		f = open(logFile, "r")
+		for line in f:
+			logLines.append(line)	
+		f.close()
+	except:
+		print("log file", logFile, "does not exist")
+
+# new log entry
+
 def newEvent(eventType, description):
 	ev = event()
 	ev.date = datetime.now().strftime("%m/%d/%Y, %H:%M:%S")
@@ -70,6 +96,9 @@ def newEvent(eventType, description):
 
 	f = open(logFile, "a")
 	logStr = "[" + ev.date + "]\n{\n	TYPE: " + ev.eventType + ";\n	DESC: " + ev.description + ";\n}\n"         
+	
+	logLines.append(logStr)	
+	
 	f.write(logStr)
 	f.close()
 
@@ -116,12 +145,7 @@ def cycleState():
 	if len(states) != 0:
 		currentState = states[stateIndex]
 
-def switchOrbitView():
-	global orbitView
-	if orbitView:
-		orbitView = False
-	else:
-		orbitView = True
+# start stop satellite data transmission
 
 def start():
 	newEvent("info" , "start data transmission")
@@ -130,6 +154,8 @@ def start():
 def stop():
 	newEvent("info" , "stop data transmission")
 	send("SS:0", True)
+
+# display the orbit viewed from above the north pole
 
 def orbitPlot(args, orbit_plot, last_point_plot):
 	global orbitView
@@ -187,12 +213,14 @@ def plot(args):
 # main window loop
 # accepts the UI elements that need updating
 
-def loop(win, start, stop, send):
+def loop(win, start, stop, send, log_frame):
 	global receiverReady
 	global satteliteWaiting
 	global responseTimer
 	global alarmTimer
 	global errorTimer
+	global logLines
+	global logPos
 	global pt
 
 	win.configure(background='white')
@@ -212,7 +240,11 @@ def loop(win, start, stop, send):
 		stop.configure(state=DISABLED)
 		send.configure(state=DISABLED)
 
-	win.after(16, lambda: loop(win, start, stop, send))
+	while logPos < len(logLines):
+		log_frame.insert(END, logLines[logPos])
+		logPos += 1
+
+	win.after(16, lambda: loop(win, start, stop, send, log_frame))
 
 # handle command line input, accepts the command to execute
 
@@ -234,6 +266,9 @@ def command(cmd):
 
 	if cmd.startswith("log:"):
 		newEvent("note" , cmd.removeprefix("log:"))
+
+	if cmd.startswith("send:"):
+		send(cmd.removeprefix("send:"), True)
 
 # send a message over serial, terminating ';' is added at the end
 # accepts the message string and the wait flag
@@ -273,6 +308,9 @@ def window():
 	window.columnconfigure(2, weight=1,  minsize = 200)
 	window.columnconfigure(3, weight=1,  minsize = 600)
 
+	log_frame = Text(window, wrap=WORD)
+	log_frame.grid(row=1, rowspan=3, column=3, padx=0, pady=0, sticky=N + W + E + S)
+
 	# Command
 
 	cmd = Entry()
@@ -285,18 +323,26 @@ def window():
 	command_frame.rowconfigure(1, weight=1)
 	command_frame.rowconfigure(2, weight=1)
 	command_frame.rowconfigure(3, weight=1)
+	command_frame.rowconfigure(4, weight=1)
+	command_frame.rowconfigure(5, weight=1)
 
-	command_1 = Label(command_frame, text = "setPeriod:'n' (s)", font=("Courier", 12))
+	command_1 = Label(command_frame, text = "setPeriod: 'n'(s)", font=("Courier", 12))
 	command_1.grid(row=0, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_2 = Label(command_frame, text = "setAlarm:'n'  (C°)", font=("Courier", 12))
+	command_2 = Label(command_frame, text = "setAlarm:  'n'(C°)", font=("Courier", 12))
 	command_2.grid(row=1, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_3 = Label(command_frame, text = "setAngle:'n'  (°)", font=("Courier", 12))
+	command_3 = Label(command_frame, text = "setAngle:  'n'(°)", font=("Courier", 12))
 	command_3.grid(row=2, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_last = Label(command_frame, text = "...", font=("Courier", 12))
-	command_last.grid(row=3, column=1, padx=1, pady=1, sticky=N)
+	command_4 = Label(command_frame, text = "scan:      'on/off'", font=("Courier", 12))
+	command_4.grid(row=3, column=1, padx=1, pady=1, sticky=N + W)
+
+	command_5 = Label(command_frame, text = "log:       'text'", font=("Courier", 12))
+	command_5.grid(row=4, column=1, padx=1, pady=1, sticky=N + W)
+
+	command_5 = Label(command_frame, text = "send:      'cmd'", font=("Courier", 12))
+	command_5.grid(row=5, column=1, padx=1, pady=1, sticky=N + W)
 
 	# Control
 
@@ -379,7 +425,7 @@ def window():
 
 	# loops
 
-	loop(window, startButton, stopButton, sendButton)
+	loop(window, startButton, stopButton, sendButton, log_frame)
 	plot(pArgs)
 	orbitPlot(opArgs, orbit_plot, last_point_plot)
 
@@ -400,7 +446,10 @@ receiverReady = False
 satteliteConnected = False
 satteliteWaiting = False
 satteliteError = False
+csError = False
 alarmOn = False
+
+lastCS = 0
 
 # receiver connection
 
@@ -412,6 +461,8 @@ except:
 	print(f"could not open '{device}'")
 	newEvent("error" , "could not open device: " + device)
 	receiverConnected = False
+
+loadEvents()
 
 threadRecepcion = threading.Thread (target = window)
 threadRecepcion.start()
@@ -492,6 +543,15 @@ while applicationRunning and receiverConnected:
 			print(" (IN):", line)
 			if line.startswith('{') and line.endswith('}'):
 				line = line.strip("{}")
+				CS = checksum(line)
+				if((CS != lastCS) and (line[0] != 'C')):
+					csError = True
+					print("hash mismatch")
+					print("expected:", lastCS)
+					print("got:     ", CS)
+					newEvent("error" , "hash mismatch (excpected: " + str(lastCS) + ", got: " + str(CS) + ")")
+				else:
+					csError = False
 				match line:
 					case "RDY":
 						receiverReady = True
@@ -510,6 +570,8 @@ while applicationRunning and receiverConnected:
 						data = line.split(';')
 						for entry in data:
 							match entry[0]:
+								case "C":
+									lastCS = int(entry.removeprefix("C:"))
 								case "M":
 									match entry[1]:
 										case "T":
@@ -571,7 +633,7 @@ while applicationRunning and receiverConnected:
 				alarmOn = False
 		alarmTimer = 0
 
-		if(satteliteConnected and not satteliteError and not alarmOn):
+		if(satteliteConnected and not satteliteError and not alarmOn and not csError):
 			send("ARM:0", False)
 			colour = "white"
 		else:
