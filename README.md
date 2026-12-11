@@ -4,6 +4,8 @@
 
 ### [Video V2](https://drive.google.com/file/d/1JZbxgElAuV3N5PwONAfIJCs6YoMQGQos/view?usp=sharing)
 
+### [Video V3](...)
+
 ## INTRODUCCIÓN
 
 El proyecto se compone de una placa arduino conectada a un ordenador todo considerado el satlite y otra placa conectado a otro ordenador que en este caso es considerado base.
@@ -13,18 +15,18 @@ La carpeta Satelite contiene todo lo relacionado al satelite.
 
 ## DISTRIBUCIÓN
 
-El satelite se encarga de contener los datos de sensores y mediante el lenguaje C en arduino se los envia por conexión a la otra placa, la base. La base se encarga de almacenar los datos e interpretarlos para hacer una gráfica, para ello, utiliza arduino para recibir la transmisión y recepción y una vez recolecta los datos, los envia a un código hecho con el lenguaje Python que hace toda la interpretación lógica de los datos.
+El satelite se encarga de contener los datos de sensores y mediante el lenguaje C en arduino se los envia por conexión LoRa a la otra placa, la base. La base se encarga de almacenar los datos e interpretarlos para hacer una gráfica, para ello, utiliza arduino para recibir la transmisión y recepción y una vez recolecta los datos, los envia a un código hecho con el lenguaje Python que hace toda la interpretación lógica de los datos.
 
 ## FUNCIONES
 
 Las funciones disponibles son las siguientes:
-- Captura y transmisión de datos de temperatura, humedad y distancia
+- Captura y transmisión de datos de temperatura, humedad, distancia y posición 
 - Control de dirección del sensor de distancia
 - Alarma de temperatura mayor que un valor determinado
 
 ## INTERFAZ
 
-La interfaz contiene una lista de gráficas y una ventana con la lista de comandos disponibles.
+La interfaz contiene una lista de gráficas, la visualización de la orbita, la lista de eventos y comandos disponibles.
 
 ## PROTOCOLO (Acción | Comando | Valores | Descripción)
 
@@ -49,6 +51,12 @@ device = '/dev/ttyACM0'
 ```
 
 El port actual se puede ver en la implicación Arduino IDE
+
+Por defecto, el archivo con la lista de eventos se guarda en la directoria de trabajo actual, para cambiar-lo, hay que editar la linea:
+
+```
+logFile = './event.log'
+```
 
 ## TEST
 
