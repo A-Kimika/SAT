@@ -40,6 +40,10 @@ class event:
 logLines = []
 logPos = 0
 
+filters = []
+filterRev = 0
+shownRev = -1
+
 R_EARTH = 6371000 # Radius of Earth in meters
 
 states = []
@@ -78,11 +82,20 @@ def checksum(data):
 def loadEvents():
 	try:
 		f = open(logFile, "r")
+		buf = ""
 		for line in f:
-			logLines.append(line)	
+			if line.startswith("["):
+				if buf != "":
+					logLines.append(buf)
+				buf = line
+			else:
+				buf += line
+		if buf != "":
+			logLines.append(buf)
 		f.close()
 	except:
 		print("log file", logFile, "does not exist")
+
 
 # new log entry
 
@@ -99,6 +112,45 @@ def newEvent(eventType, description):
 	
 	f.write(logStr)
 	f.close()
+
+# check line passes every active filter
+
+def eventMatches(line):
+	lower = line.lower()
+	for f in filters:
+		if f not in lower:
+			return False
+	return True
+
+# add a filter, accepts the text to match
+
+def addFilter(text):
+	global filterRev
+
+	text = text.strip().lower()
+
+	if text == "":
+		return
+
+	if text in filters:
+		return
+
+	filters.append(text)
+	filterRev += 1
+	newEvent("info" , "filter added: " + text)
+
+# remove all filters
+
+def clearFilters():
+	global filterRev
+
+	if len(filters) == 0:
+		return
+
+	filters.clear()
+	filterRev += 1
+	newEvent("info" , "filters cleared")
+
 
 # switch for the average calculation handling
 # accepts the button to update the text with the current status
@@ -208,7 +260,7 @@ def plot(args):
 # main window loop
 # accepts the UI elements that need updating
 
-def loop(win, start, stop, avg, log_frame):
+def loop(win, start, stop, avg, log_frame, firstTime):
 	global receiverReady
 	global satteliteWaiting
 	global responseTimer
@@ -216,9 +268,9 @@ def loop(win, start, stop, avg, log_frame):
 	global errorTimer
 	global logLines
 	global logPos
+	global filterRev
+	global shownRev
 	global pt
-
-	atBottom = log_frame.yview()[1] >= 0.999
 
 	win.configure(background='white')
 
@@ -227,6 +279,8 @@ def loop(win, start, stop, avg, log_frame):
 	alarmTimer += dt
 	errorTimer += dt
 	pt = time.monotonic()
+	
+	atBottom = log_frame.yview()[1] >= 0.999
 
 	if receiverReady and not satteliteWaiting:
 		start.configure(state=NORMAL)
@@ -236,13 +290,21 @@ def loop(win, start, stop, avg, log_frame):
 		start.configure(state=DISABLED)
 		stop.configure(state=DISABLED)
 		avg.configure(state=DISABLED)
+		
+	if filterRev != shownRev:
+		log_frame.delete("1.0", END)
+		logPos = 0
+		shownRev = filterRev
 
 	while logPos < len(logLines):
-		log_frame.insert(END, logLines[logPos])
+		if eventMatches(logLines[logPos]):
+			log_frame.insert(END, logLines[logPos])
 		logPos += 1
+		
+	if atBottom or firstTime:
 		log_frame.see(END)
 
-	win.after(50, lambda: loop(win, start, stop, avg, log_frame))
+	win.after(50, lambda: loop(win, start, stop, avg, log_frame, False))
 
 # handle command line input, accepts the command to execute
 
@@ -250,23 +312,30 @@ def command(cmd):
 	global tmpAlarm
 	newEvent("info" , "ran command: '" + cmd + "'")
 
-	if cmd.startswith("setPeriod:"):
-		send("V:" + cmd.removeprefix("setPeriod:"), True)
+	if cmd.startswith("setPeriod"):
+		send("V:" + cmd.removeprefix("setPeriod").strip("()"), True)
 
-	if cmd.startswith("scan:"):
-		send("SCAN:" + cmd.removeprefix("scan:"), True)
+	if cmd.startswith("scan"):
+		send("SCAN:" + cmd.removeprefix("scan").strip("()"), True)
 
-	if cmd.startswith("setAngle:"):
-		send("O:" + cmd.removeprefix("setAngle:"), True)
+	if cmd.startswith("setAngle"):
+		send("O:" + cmd.removeprefix("setAngle").strip("()"), True)
 
-	if cmd.startswith("setAlarm:"):
-		tmpAlarm = float(cmd.removeprefix("setAlarm:"))
+	if cmd.startswith("setAlarm"):
+		tmpAlarm = float(cmd.removeprefix("setAlarm").strip("()"))
 
-	if cmd.startswith("log:"):
-		newEvent("note" , cmd.removeprefix("log:"))
+	if cmd.startswith("log"):
+		newEvent("note" , cmd.removeprefix("log").strip("()"))
 
-	if cmd.startswith("send:"):
-		send(cmd.removeprefix("send:"), True)
+	if cmd.startswith("send"):
+		send(cmd.removeprefix("send").strip("()"), True)
+	
+	if cmd.startswith("addFilter"):
+		addFilter(cmd.removeprefix("addFilter").strip("()"))
+
+	if cmd.startswith("clrFilter"):
+		clearFilters()
+
 
 # send a message over serial, terminating ';' is added at the end
 # accepts the message string and the wait flag
@@ -290,6 +359,7 @@ def window():
 	newEvent("info" , "session start")
 
 	global applicationRunning
+	global logPos
 
 	window = Tk()
 
@@ -301,8 +371,8 @@ def window():
 
 	window.rowconfigure(0, weight=10, minsize = 400)
 	window.rowconfigure(1, weight=1, minsize = 40)
-	window.rowconfigure(2, weight=2, minsize = 80)
-	window.rowconfigure(3, weight=2, minsize = 80)
+	window.rowconfigure(2, weight=1, minsize = 80)
+	window.rowconfigure(3, weight=1, minsize = 80)
 
 	window.columnconfigure(0, weight=1,  minsize = 200)
 	window.columnconfigure(1, weight=1,  minsize = 200)
@@ -326,24 +396,32 @@ def window():
 	command_frame.rowconfigure(3, weight=1)
 	command_frame.rowconfigure(4, weight=1)
 	command_frame.rowconfigure(5, weight=1)
+	command_frame.rowconfigure(6, weight=1)
+	command_frame.rowconfigure(7, weight=1)
 
-	command_1 = Label(command_frame, text = "setPeriod: 'n'(s)", font=("Courier", 12))
+	command_1 = Label(command_frame, text = "setPeriod('s')", font=("Courier", 12))
 	command_1.grid(row=0, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_2 = Label(command_frame, text = "setAlarm:  'n'(C°)", font=("Courier", 12))
+	command_2 = Label(command_frame, text = "setAlarm('C°')", font=("Courier", 12))
 	command_2.grid(row=1, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_3 = Label(command_frame, text = "setAngle:  'n'(°)", font=("Courier", 12))
+	command_3 = Label(command_frame, text = "setAngle('0-180°')", font=("Courier", 12))
 	command_3.grid(row=2, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_4 = Label(command_frame, text = "scan:      'on/off'", font=("Courier", 12))
+	command_4 = Label(command_frame, text = "scan('on/off')", font=("Courier", 12))
 	command_4.grid(row=3, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_5 = Label(command_frame, text = "log:       'text'", font=("Courier", 12))
+	command_5 = Label(command_frame, text = "log('text')", font=("Courier", 12))
 	command_5.grid(row=4, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_5 = Label(command_frame, text = "send:      'cmd'", font=("Courier", 12))
-	command_5.grid(row=5, column=1, padx=1, pady=1, sticky=N + W)
+	command_6 = Label(command_frame, text = "send('cmd')", font=("Courier", 12))
+	command_6.grid(row=5, column=1, padx=1, pady=1, sticky=N + W)
+
+	command_7 = Label(command_frame, text = "addFilter('key')", font=("Courier", 12))
+	command_7.grid(row=6, column=1, padx=1, pady=1, sticky=N + W)
+	
+	command_8 = Label(command_frame, text = "clrFilter()", font=("Courier", 12))
+	command_8.grid(row=7, column=1, padx=1, pady=1, sticky=N + W)
 
 	# Control
 
@@ -428,7 +506,7 @@ def window():
 
 	# loops
 
-	loop(window, startButton, stopButton, AVG_Button, log_frame)
+	loop(window, startButton, stopButton, AVG_Button, log_frame, True)
 	plot(pArgs)
 	orbitPlot(opArgs, orbit_plot, last_point_plot)
 
