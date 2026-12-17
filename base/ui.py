@@ -4,9 +4,12 @@ import time
 from datetime import datetime
 import threading
 from tkinter import *
+import numpy as np
+from mpl_toolkits.mplot3d import Axes3D
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 import math
+from PIL import Image
 
 # window and plot data
 
@@ -61,11 +64,14 @@ colour = "white"
 
 device = '/dev/ttyACM0'
 logFile = './event.log'
+earthImage = './assets/earth.jpg'
 
 satPos = v3()
 satPos.xs = []
 satPos.ys = []
 satPos.zs = []
+
+orbitDrawn = 0
 
 # checksum calculation
 
@@ -101,7 +107,7 @@ def loadEvents():
 
 def newEvent(eventType, description):
 	ev = event()
-	ev.date = datetime.now().strftime("%m/%d/%Y, %H:%M:%S")
+	ev.date = datetime.now().strftime("%d/%m/%Y, %H:%M:%S")
 	ev.eventType = eventType
 	ev.description = description
 
@@ -181,6 +187,31 @@ def avgPlot(pltState):
 		return s / 10
 	return None
 
+# build the earth sphere artist
+
+def makeEarthSphere(ax, radius):
+	try:
+		img = plt.imread(earthImage)
+		print(img.shape)
+	except:
+		newEvent("error" , "could not load earth texture: " + earthImage)
+		img = np.ones((180, 360, 3)) * [63, 127, 63]
+			
+	u = np.linspace(0.0, 2.0 * np.pi, img.shape[1])
+	v = np.linspace(0.0, np.pi, img.shape[0])
+	u, v = np.meshgrid(u, v)
+
+	x = radius * np.cos(u) * np.sin(v)
+	y = radius * np.sin(u) * np.sin(v)
+	z = radius * np.cos(v)
+
+	facecolors = '#1e7d3a'
+
+
+	facecolors = img/255
+
+	return ax.plot_surface(x, y, z, facecolors = facecolors, antialiased = False, shade = False, rstride=1, cstride=1)
+
 # switch for the currently shown plot
 
 def cycleState():
@@ -206,17 +237,21 @@ def stop():
 	newEvent("info" , "stop data transmission")
 	send("SS:0", True)
 
-# display the orbit viewed from above the north pole
+# display the orbit in 3D around the earth
 
 def orbitPlot(args, orbit_plot, last_point_plot):
 	global satPos
+	global orbitDrawn
 
-	# Update the plot
-	if(len(satPos.xs) > 0 and len(satPos.ys) > 0):
-		orbit_plot.set_data(satPos.xs, satPos.ys)
-		last_point_plot.set_offsets([satPos.xs[-1], satPos.ys[-1]]) # Update the last point
+	n = len(satPos.xs)
 
-	args.canvas.draw_idle()
+	if n > 0 and len(satPos.ys) > 0 and len(satPos.zs) > 0 and n != orbitDrawn:
+		orbit_plot.set_data_3d(satPos.xs, satPos.ys, satPos.zs)
+		last_point_plot.set_data_3d([satPos.xs[-1]], [satPos.ys[-1]], [satPos.zs[-1]])
+
+		orbitDrawn = n
+		args.canvas.draw_idle()
+
 	args.win.after(50, lambda: orbitPlot(args, orbit_plot, last_point_plot))
 
 
@@ -474,13 +509,13 @@ def window():
 	orbit_picture_frame.columnconfigure(0, weight=1)
 
 
-	orbitFig, orbitAx = plt.subplots()
+	orbitFig, orbitAx = plt.subplots(subplot_kw = {'projection': '3d'})
 
-	orbitCanvas = FigureCanvasTkAgg(orbitFig, master=orbit_picture_frame)
+	orbitCanvas = FigureCanvasTkAgg(orbitFig, master = orbit_picture_frame)
 	orbitCanvas.draw()
 
 	orbit_canvas_widget = orbitCanvas.get_tk_widget()
-	orbit_canvas_widget.grid(row=0, column=3, padx=0, pady=0, sticky=N + S)
+	orbit_canvas_widget.grid(row = 0, column = 3, padx = 0, pady = 0, sticky = N + S)
 
 	opArgs = plotArgs()
 
@@ -490,19 +525,22 @@ def window():
 	opArgs.line = None
 	opArgs.canvas = orbitCanvas
 
-	orbitAx.set_aspect('equal', 'box')
 	orbitAx.set_xlim(-9e6, 9e6)
 	orbitAx.set_ylim(-9e6, 9e6)
-	orbitAx.set_xlabel('X (meters)')
-	orbitAx.set_ylabel('Y (meters)')
-	orbitAx.set_title('Satellite Equatorial Orbit (View from North Pole)')
-	orbitAx.grid(True)
+	orbitAx.set_zlim(-9e6, 9e6)
 
-	orbit_plot, = orbitAx.plot([], [], 'bo-', label='Satellite Orbit', markersize=2) # Line for the orbit with smaller markers
-	last_point_plot = orbitAx.scatter([], [], color='red', s=50, label='Last Point') # Scatter plot for the last point
+	orbitAx.set_aspect('equal', 'box')
 
-	earth = plt.Circle((0, 0), R_EARTH, color='green', fill=True, label='Earth Surface')
-	orbitAx.add_artist(earth)
+	orbitAx.set_xlabel('X (m)')
+	orbitAx.set_ylabel('Y (m)')
+	orbitAx.set_zlabel('Z (m)')
+	orbitAx.set_title('Earth orbit')
+	orbitAx.view_init(elev = 25, azim = 45)
+
+	makeEarthSphere(orbitAx, R_EARTH)
+
+	orbit_plot,     = orbitAx.plot([], [], [], 'bo-', label = 'Satellite Orbit', markersize = 2)
+	last_point_plot, = orbitAx.plot([], [], [], 'ro',        label = 'Last Point',  markersize = 6)
 
 	# loops
 
@@ -631,11 +669,11 @@ while applicationRunning:
 		waiting = mySerial.in_waiting
 		receiverConnected = True
 	except:
-		newEvent("error", "serial port error")
+		newEvent("error", "receiver connection lost, reconnecting...")
+		mySerial = connectReceiver()
 		receiverConnected = False
 		waiting = 0
 		time.sleep(5)
-		mySerial = connectReceiver()
 		
 
 	if waiting > 0:
