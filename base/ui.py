@@ -205,12 +205,9 @@ def makeEarthSphere(ax, radius):
 	y = radius * np.sin(u) * np.sin(v)
 	z = radius * np.cos(v)
 
-	facecolors = '#1e7d3a'
+	facecolours = img/255
 
-
-	facecolors = img/255
-
-	return ax.plot_surface(x, y, z, facecolors = facecolors, antialiased = False, shade = False, rstride=1, cstride=1)
+	return ax.plot_surface(x, y, z, facecolors = facecolours, antialiased = False, shade = False, rstride=1, cstride=1)
 
 # switch for the currently shown plot
 
