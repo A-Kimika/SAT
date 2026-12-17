@@ -515,6 +515,20 @@ def window():
 	newEvent("info" , "session end")
 	applicationRunning = False
 
+# receiver connection
+
+def connectReceiver():
+	try:
+		mySerial = serial.Serial(device, 9600, timeout=1)
+		receiverConnected = True
+		newEvent("info" , "connected over device: " + device)
+		return mySerial
+	except:
+		newEvent("error" , "could not open device: " + device)
+		receiverConnected = False
+		return None
+
+
 # runtime variables
 
 responseTimer = 0
@@ -531,21 +545,13 @@ csError = False
 alarmOn = False
 armState = False
 lastCS = None
+mySerial = None
 
 # load events from file
 
 loadEvents()
 
-# receiver connection
-
-try:
-	mySerial = serial.Serial(device, 9600, timeout=1)
-	receiverConnected = True
-	newEvent("info" , "connected over device: " + device)
-except:
-	newEvent("error" , "could not open device: " + device)
-	receiverConnected = False
-
+mySerial = connectReceiver()
 
 threadRecepcion = threading.Thread (target = window)
 threadRecepcion.start()
@@ -606,7 +612,7 @@ currentState = stateTMP
 
 # main communication loop
 
-while applicationRunning and receiverConnected:
+while applicationRunning:
 	sendPeriod = 5
 
 	if responseTimer >= 5:
@@ -623,11 +629,14 @@ while applicationRunning and receiverConnected:
 	
 	try:
 		waiting = mySerial.in_waiting
+		receiverConnected = True
 	except:
 		newEvent("error", "serial port error")
 		receiverConnected = False
 		waiting = 0
-
+		time.sleep(5)
+		mySerial = connectReceiver()
+		
 
 	if waiting > 0:
 		try:
