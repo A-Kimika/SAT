@@ -39,6 +39,7 @@ class event:
 	description =	None
 
 # initial variables
+conState = False
 
 logLines = []
 logPos = 0
@@ -226,13 +227,15 @@ def cycleState():
 
 # start stop satellite data transmission
 
-def start():
-	newEvent("info" , "start data transmission")
-	send("SS:1", True)
-
-def stop():
-	newEvent("info" , "stop data transmission")
-	send("SS:0", True)
+def start_stop():
+	global conState
+	if not conState:
+		newEvent("info" , "start data transmission")
+		send("SS:1", True)
+	else:
+		newEvent("info" , "stop data transmission")
+		send("SS:0", True)
+	conState = not conState	
 
 # display the orbit in 3D around the earth
 
@@ -292,10 +295,11 @@ def plot(args):
 # main window loop
 # accepts the UI elements that need updating
 
-def loop(win, start, stop, avg, log_frame, firstTime):
+def loop(win, A, B, C, log_frame, firstTime):
 	global receiverReady
 	global satteliteWaiting
 	global responseTimer
+	global sendTimer
 	global alarmTimer
 	global errorTimer
 	global logLines
@@ -303,6 +307,7 @@ def loop(win, start, stop, avg, log_frame, firstTime):
 	global filterRev
 	global shownRev
 	global pt
+	global conState
 
 	win.configure(background='white')
 
@@ -310,18 +315,24 @@ def loop(win, start, stop, avg, log_frame, firstTime):
 	responseTimer += dt
 	alarmTimer += dt
 	errorTimer += dt
+	sendTimer += dt
 	pt = time.monotonic()
 	
 	atBottom = log_frame.yview()[1] >= 0.999
 
-	if receiverReady and not satteliteWaiting:
-		start.configure(state=NORMAL)
-		stop.configure(state=NORMAL)
-		avg.configure(state=NORMAL)
+	if not conState:
+		A.configure(text="START", bg='green')
 	else:
-		start.configure(state=DISABLED)
-		stop.configure(state=DISABLED)
-		avg.configure(state=DISABLED)
+		A.configure(text="STOP", bg='red')
+
+	if receiverReady and not satteliteWaiting:
+		A.configure(state=NORMAL)
+		B.configure(state=NORMAL)
+		C.configure(state=NORMAL)
+	else:
+		A.configure(state=DISABLED)
+		B.configure(state=DISABLED)
+		C.configure(state=DISABLED)
 		
 	if filterRev != shownRev:
 		log_frame.delete("1.0", END)
@@ -336,7 +347,7 @@ def loop(win, start, stop, avg, log_frame, firstTime):
 	if atBottom or firstTime:
 		log_frame.see(END)
 
-	win.after(50, lambda: loop(win, start, stop, avg, log_frame, False))
+	win.after(50, lambda: loop(win, A, B, C, log_frame, False))
 
 # handle command line input, accepts the command to execute
 
@@ -375,7 +386,7 @@ def command(cmd):
 def send(msg, wait):
 	global satteliteWaiting
 	global receiverConnected
-	
+	print("OUT:", msg)
 	if not receiverConnected:
 		newEvent("error", "tried sending with no receiver connected")
 	else:
@@ -410,6 +421,7 @@ def window():
 	window.columnconfigure(1, weight=1,  minsize = 200)
 	window.columnconfigure(2, weight=1,  minsize = 200)
 	window.columnconfigure(3, weight=1,  minsize = 600)
+	window.columnconfigure(4, weight=1,  minsize = 100)
 
 	log_frame = Text(window, wrap=WORD)
 	log_frame.grid(row=1, rowspan=3, column=3, padx=0, pady=0, sticky=N + W + E + S)
@@ -422,6 +434,9 @@ def window():
 	command_frame = LabelFrame(window, text = 'commands')
 	command_frame.grid(row=2, rowspan=2, column=2, padx=0, pady=0, sticky=N + W + E + S)
 
+	command_frame.columnconfigure(1, weight=3)
+	command_frame.columnconfigure(2, weight=1)
+
 	command_frame.rowconfigure(0, weight=1)
 	command_frame.rowconfigure(1, weight=1)
 	command_frame.rowconfigure(2, weight=1)
@@ -429,7 +444,7 @@ def window():
 	command_frame.rowconfigure(4, weight=1)
 	command_frame.rowconfigure(5, weight=1)
 	command_frame.rowconfigure(6, weight=1)
-	command_frame.rowconfigure(7, weight=1)
+	command_frame.rowconfigure(7, weight=1)\
 
 	command_1 = Label(command_frame, text = "setPeriod('s')", font=("Courier", 12))
 	command_1.grid(row=0, column=1, padx=1, pady=1, sticky=N + W)
@@ -457,11 +472,11 @@ def window():
 
 	# Control
 
-	startButton = Button(window, text="START", bg='green', fg="white",command=lambda: start())
+	startButton = Button(window, text="START", bg='green', fg="white",command=lambda: start_stop())
 	startButton.grid(row=2, column=0, padx=5, pady=5, sticky=N + S + E + W)
 
-	stopButton = Button(window, text="STOP", bg='red', fg="white",command=lambda: stop())
-	stopButton.grid(row=2, column=1, padx=5, pady=5, sticky=N + S + E + W)
+	misc = Button(window, text="--", bg='gray', fg="white",command=lambda: ())
+	misc.grid(row=2, column=1, padx=5, pady=5, sticky=N + S + E + W)
 
 	plotButon = Button(window, text="NEXT PLOT", bg='purple', fg="white",command=cycleState)
 	plotButon.grid(row=3, column=1, padx=5, pady=5, sticky=N + S + E + W)
@@ -541,7 +556,7 @@ def window():
 
 	# loops
 
-	loop(window, startButton, stopButton, AVG_Button, log_frame, True)
+	loop(window, startButton, misc, AVG_Button, log_frame, True)
 	plot(pArgs)
 	orbitPlot(opArgs, orbit_plot, last_point_plot)
 
@@ -567,6 +582,7 @@ def connectReceiver():
 # runtime variables
 
 responseTimer = 0
+sendTimer = 0
 alarmTimer = 0
 errorTimer = 0
 
@@ -581,6 +597,9 @@ alarmOn = False
 armState = False
 lastCS = None
 mySerial = None
+
+sendingIndex = 0
+sendingState = ["SST:1", "SSH:1", "SSD:1", "SSP:1"]
 
 # load events from file
 
@@ -656,6 +675,12 @@ while applicationRunning:
 		satteliteConnected = False
 		satteliteWaiting = False
 		responseTimer = 0
+
+	if (sendTimer >= 5) and conState:
+		sendingIndex = (sendingIndex + 1) % 4
+		send(sendingState[sendingIndex], True)
+		sendTimer = 0
+	
 	
 	if errorTimer >= sendPeriod:
 		satteliteError = False
@@ -676,7 +701,7 @@ while applicationRunning:
 	if waiting > 0:
 		try:
 			line = mySerial.readline().decode('utf-8').rstrip()
-			
+			print("IN:", line)
 			if line.startswith('{') and line.endswith('}'):
 				line = line.strip("{}")
 				CS = checksum(line)
