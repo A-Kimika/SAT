@@ -667,7 +667,7 @@ currentState = stateTMP
 # main communication loop
 
 while applicationRunning:
-	sendPeriod = 5
+	sendPeriod = 2
 
 	if responseTimer >= 5:
 		if satteliteConnected:
@@ -676,13 +676,13 @@ while applicationRunning:
 		satteliteWaiting = False
 		responseTimer = 0
 
-	if (sendTimer >= 5) and conState:
+	if (sendTimer >= sendPeriod) and conState:
 		sendingIndex = (sendingIndex + 1) % 4
 		send(sendingState[sendingIndex], True)
 		sendTimer = 0
 	
 	
-	if errorTimer >= sendPeriod:
+	if errorTimer >= sendPeriod * len(sendingState) + 1:
 		satteliteError = False
 	
 	waiting = 0
