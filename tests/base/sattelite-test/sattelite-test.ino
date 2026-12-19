@@ -6,7 +6,7 @@ const double M = 5.97219e24;
 const double R_EARTH = 6371000;
 const double ALTITUDE = 400000;
 const double EARTH_ROTATION_RATE = 7.2921159e-5;
-const double TIME_COMPRESSION = 9.0;
+const double TIME_COMPRESSION = 90.0;
 
 float i = 0;
 

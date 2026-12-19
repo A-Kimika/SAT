@@ -26,11 +26,13 @@ class state:
 	x	=	None
 	ylimit	=	0
 	xlimit	=	0
+	times	=	None
 
 class v3:
 	xs	=	None
 	ys	=	None
 	zs	=	None
+	tines	=	None
 
 
 class event:
@@ -71,6 +73,7 @@ satPos = v3()
 satPos.xs = []
 satPos.ys = []
 satPos.zs = []
+satPos.times = []
 
 orbitDrawn = 0
 
@@ -210,6 +213,26 @@ def makeEarthSphere(ax, radius):
 
 	return ax.plot_surface(x, y, z, facecolors = facecolours, antialiased = False, shade = False, rstride=1, cstride=1)
 
+# z-sorting helper
+
+def isBehindEarth(x, y, z, elev, azim):
+	phi = math.radians(azim)
+	theta = math.radians(elev)
+	vx = math.cos(theta) * math.cos(phi)
+	vy = math.cos(theta) * math.sin(phi)
+	vz = math.sin(theta)
+
+	d = x * vx + y * vy + z * vz
+	px = x - d * vx
+	py = y - d * vy
+	pz = z - d * vz
+	perp = math.sqrt(px*px + py*py + pz*pz)
+
+	if perp >= R_EARTH:
+		return False
+	return d < math.sqrt(R_EARTH * R_EARTH - perp * perp)
+
+
 # switch for the currently shown plot
 
 def cycleState():
@@ -239,20 +262,42 @@ def start_stop():
 
 # display the orbit in 3D around the earth
 
-def orbitPlot(args, orbit_plot, last_point_plot):
+def orbitPlot(args, orbit_plot, orbit_hidden_plot, last_point_plot):
 	global satPos
 	global orbitDrawn
+	global orbitView
 
 	n = len(satPos.xs)
+	view = (args.ax.elev, args.ax.azim)
 
-	if n > 0 and len(satPos.ys) > 0 and len(satPos.zs) > 0 and n != orbitDrawn:
-		orbit_plot.set_data_3d(satPos.xs, satPos.ys, satPos.zs)
+	if n > 0 and len(satPos.ys) > 0 and len(satPos.zs) > 0 and (n != orbitDrawn or view != orbitView):
+		vis_x, vis_y, vis_z = [], [], []
+		hid_x, hid_y, hid_z = [], [], []
+		prevHidden = None
+
+		for x, y, z in zip(satPos.xs, satPos.ys, satPos.zs):
+			hidden = isBehindEarth(x, y, z, args.ax.elev, args.ax.azim)
+
+			if prevHidden is not None and hidden != prevHidden:
+				vis_x.append(np.nan); vis_y.append(np.nan); vis_z.append(np.nan)
+				hid_x.append(np.nan); hid_y.append(np.nan); hid_z.append(np.nan)
+
+			if hidden:
+				hid_x.append(x); hid_y.append(y); hid_z.append(z)
+			else:
+				vis_x.append(x); vis_y.append(y); vis_z.append(z)
+
+			prevHidden = hidden
+
+		orbit_plot.set_data_3d(np.array(vis_x, dtype=float), np.array(vis_y, dtype=float), np.array(vis_z, dtype=float))
+		orbit_hidden_plot.set_data_3d(np.array(hid_x, dtype=float), np.array(hid_y, dtype=float), np.array(hid_z, dtype=float))
 		last_point_plot.set_data_3d([satPos.xs[-1]], [satPos.ys[-1]], [satPos.zs[-1]])
 
 		orbitDrawn = n
+		orbitView = view
 		args.canvas.draw_idle()
 
-	args.win.after(50, lambda: orbitPlot(args, orbit_plot, last_point_plot))
+	args.win.after(50, lambda: orbitPlot(args, orbit_plot, orbit_hidden_plot, last_point_plot))
 
 
 # draw the currently shown plot, accepts window data structure
@@ -269,7 +314,11 @@ def plot(args):
 		if n > currentState.xlimit:
 			currentState.xlimit = n
 
-		args.ax.set_title(currentState.title)
+		if currentState.times and len(currentState.times) > 0:
+			args.ax.set_title(currentState.title + " - last: " + currentState.times[-1].strftime("%d/%m/%Y, %H:%M:%S"))
+		else:
+			args.ax.set_title(currentState.title)
+
 		y = currentState.y
 		x = currentState.x
 		ylim = currentState.ylimit
@@ -353,10 +402,12 @@ def loop(win, A, B, C, log_frame, firstTime):
 
 def command(cmd):
 	global tmpAlarm
+	global sendPeriod
+	
 	newEvent("info" , "ran command: '" + cmd + "'")
 
 	if cmd.startswith("setPeriod"):
-		send("V:" + cmd.removeprefix("setPeriod").strip("()"), True)
+		sendPeriod = float(cmd.removeprefix("setPeriod").strip("()"))
 
 	if cmd.startswith("scan"):
 		send("SCAN:" + cmd.removeprefix("scan").strip("()"), True)
@@ -395,6 +446,7 @@ def send(msg, wait):
 		if wait:
 			satteliteWaiting = wait
 		mySerial.write(msg.encode('utf-8'))
+
 
 # window initialisation
 
@@ -549,16 +601,22 @@ def window():
 	orbitAx.set_title('Earth orbit')
 	orbitAx.view_init(elev = 25, azim = 45)
 
-	makeEarthSphere(orbitAx, R_EARTH)
+	Earth = makeEarthSphere(orbitAx, R_EARTH)
+	Earth.set_zorder(1)
 
-	orbit_plot,     = orbitAx.plot([], [], [], 'bo-', label = 'Satellite Orbit', markersize = 2)
-	last_point_plot, = orbitAx.plot([], [], [], 'ro',        label = 'Last Point',  markersize = 6)
+	orbit_plot,     = orbitAx.plot([], [], [], 'bo-', label = 'Satellite Orbit', markersize = 2,  zorder=10)
+	orbit_hidden_plot,  = orbitAx.plot([], [], [], 'b--', label='Orbit behind Earth', markersize=2, alpha=0.4, zorder=10)
+	last_point_plot, = orbitAx.plot([], [], [], 'ro', label = 'Last Point',  markersize = 6,  zorder=10)
+
+	for line in (orbit_plot, orbit_hidden_plot, last_point_plot):
+		line.set_data_3d(np.array([], dtype=float), np.array([], dtype=float), np.array([], dtype=float))
+
 
 	# loops
 
 	loop(window, startButton, misc, AVG_Button, log_frame, True)
 	plot(pArgs)
-	orbitPlot(opArgs, orbit_plot, last_point_plot)
+	orbitPlot(opArgs, orbit_plot, orbit_hidden_plot, last_point_plot)
 
 	window.mainloop()
 
@@ -598,6 +656,7 @@ armState = False
 lastCS = None
 mySerial = None
 
+sendPeriod = 2
 sendingIndex = 0
 sendingState = ["SST:1", "SSH:1", "SSD:1", "SSP:1"]
 
@@ -616,15 +675,17 @@ stateTMP = state()
 stateTMP.title = "Temperature"
 stateTMP.y = []
 stateTMP.x = []
-stateTMP.ylimit = [-50, 50]
+stateTMP.ylimit = [0, 50]
 stateTMP.xlimit = 0
+stateTMP.times = []
 
 stateAVGTMP = state()
 stateAVGTMP.title = "Average Temperature"
 stateAVGTMP.y = []
 stateAVGTMP.x = []
-stateAVGTMP.ylimit = [-50, 50]
+stateAVGTMP.ylimit = [0, 50]
 stateAVGTMP.xlimit = 0
+stateAVGTMP.times = []
 
 stateHUM = state()
 stateHUM.title = "Humidity"
@@ -632,6 +693,7 @@ stateHUM.y = []
 stateHUM.x = []
 stateHUM.ylimit = [0, 100]
 stateHUM.xlimit = 0
+stateHUM.times = []
 
 stateAVGHUM = state()
 stateAVGHUM.title = "Average Humidity"
@@ -639,6 +701,7 @@ stateAVGHUM.y = []
 stateAVGHUM.x = []
 stateAVGHUM.ylimit = [0, 100]
 stateAVGHUM.xlimit = 0
+stateAVGHUM.times = []
 
 stateDistance = state()
 stateDistance.title = "Distance"
@@ -646,6 +709,7 @@ stateDistance.y = []
 stateDistance.x = []
 stateDistance.ylimit = [0, 200]
 stateDistance.xlimit = 0
+stateDistance.times = []
 
 stateAVGDistance = state()
 stateAVGDistance.title = "Average Distance"
@@ -653,6 +717,7 @@ stateAVGDistance.y = []
 stateAVGDistance.x = []
 stateAVGDistance.ylimit = [0, 200]
 stateAVGDistance.xlimit = 0
+stateAVGDistance.times = []
 
 states.append(stateTMP)
 states.append(stateHUM)
@@ -667,8 +732,6 @@ currentState = stateTMP
 # main communication loop
 
 while applicationRunning:
-	sendPeriod = 2
-
 	if responseTimer >= 5:
 		if satteliteConnected:
 			newEvent("info" , "satellite connection lost")
@@ -731,6 +794,7 @@ while applicationRunning:
 						satteliteError = True
 						errorTimer = 0
 					case _:
+						now = datetime.now()
 						data = line.split(';')
 						for entry in data:
 							match entry[0]:
@@ -742,44 +806,53 @@ while applicationRunning:
 											AT = float(entry.removeprefix("MT:"))
 											stateAVGTMP.x.append(len(stateAVGTMP.x))
 											stateAVGTMP.y.append(AT)
+											stateAVGTMP.times.append(now)
 										case "H":
 											AH = float(entry.removeprefix("MH:"))
 											stateAVGHUM.x.append(len(stateAVGHUM.x))
 											stateAVGHUM.y.append(AH)
+											stateAVGHUM.times.append(now)
 								case "T":
 									i = len(stateTMP.x)
 									T = float(entry.removeprefix("T:"))
 									stateTMP.x.append(i)
 									stateTMP.y.append(T)
+									stateTMP.times.append(now)
 									if avgCalculation == "local":
 										avg = avgPlot(stateTMP)
 										if (avg is not None):
 											stateAVGTMP.x.append(len(stateAVGTMP.x))
 											stateAVGTMP.y.append(avg)
+											stateAVGTMP.times.append(now)
 
 								case "H":
 									j = len(stateHUM.x)
 									H = float(entry.removeprefix("H:"))
 									stateHUM.x.append(j)
 									stateHUM.y.append(H)
+									stateHUM.times.append(now)
 									if avgCalculation == "local":
 										avg = avgPlot(stateHUM)
 										if (avg is not None):
 											stateAVGHUM.x.append(len(stateAVGHUM.x))
 											stateAVGHUM.y.append(avg)
+											stateAVGHUM.times.append(now)
 								case "D":
 									j = len(stateDistance.x)
 									D = float(entry.removeprefix("D:"))
 									stateDistance.x.append(j)
 									stateDistance.y.append(D)
+									stateDistance.times.append(now)
 									if avgCalculation == "local":
 										avg = avgPlot(stateDistance)
 										if (avg is not None):
 											stateAVGDistance.x.append(len(stateAVGDistance.x))
 											stateAVGDistance.y.append(avg)
+											stateAVGDistance.times.append(now)
 								case "X":
 									X = float(entry.removeprefix("X:"))
 									satPos.xs.append(X)
+									satPos.times.append(now)
 								case "Y":
 									Y = float(entry.removeprefix("Y:"))
 									satPos.ys.append(Y)
