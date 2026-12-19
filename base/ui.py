@@ -329,9 +329,6 @@ def plot(args):
 		args.ax.set_yticks(yvals)
 		
 		args.ax.set_xlim(0, xlim)
-
-		# TODO
-		# xval = range(0, xlim, 10)
 		
 		xval = [0, xlim]
 		args.ax.set_xticks(xval)
@@ -447,6 +444,124 @@ def send(msg, wait):
 			satteliteWaiting = wait
 		mySerial.write(msg.encode('utf-8'))
 
+# functions to generate a report on the data collected so-far
+
+def reportTime(obj, idx):
+	if obj.times != None and len(obj.times) > idx:
+		return obj.times[idx].strftime("%d/%m/%Y, %H:%M:%S")
+	return "sample " + str(idx + 1)
+
+def generateReport():
+	text = ""
+	text += "============================================================\n"
+	text += "SATELLITE DATA REPORT\n"
+	text += "Generated: " + datetime.now().strftime("%d/%m/%Y, %H:%M:%S") + "\n"
+	text += "Average calculation: " + avgCalculation + "\n"
+	if conState:
+		text += "Data transmission: ON\n"
+	else:
+		text += "Data transmission: OFF\n"
+	if receiverConnected:
+		text += "Receiver connected: yes\n"
+	else:
+		text += "Receiver connected: no\n"
+	if satteliteConnected:
+		text += "Satellite connected: yes\n"
+	else:
+		text += "Satellite connected: no\n"
+	text += "\n"
+
+	for s in states:
+		text += "------------------------------------------------------------\n"
+		text += s.title + "\n"
+		if s.y == None or len(s.y) == 0:
+			text += "  No data recorded\n"
+			text += "\n"
+		else:
+			minVal = s.y[0]
+			minIdx = 0
+			maxVal = s.y[0]
+			maxIdx = 0
+			total = 0
+			for idx in range(len(s.y)):
+				val = s.y[idx]
+				total += val
+				if val < minVal:
+					minVal = val
+					minIdx = idx
+				if val > maxVal:
+					maxVal = val
+					maxIdx = idx
+			mean = total / len(s.y)
+			sortedY = sorted(s.y)
+			if len(sortedY) % 2 == 1:
+				median = sortedY[len(sortedY) // 2]
+			else:
+				median = (sortedY[len(sortedY) // 2 - 1] + sortedY[len(sortedY) // 2]) / 2
+			sumSq = 0
+			for val in s.y:
+				diff = val - mean
+				sumSq += diff * diff
+			if len(s.y) > 1:
+				stdDev = math.sqrt(sumSq / (len(s.y) - 1))
+			else:
+				stdDev = 0
+			text += "  Samples: " + str(len(s.y)) + "\n"
+			text += "  Min: " + str(round(minVal, 2)) + "  at " + reportTime(s, minIdx) + "\n"
+			text += "  Max: " + str(round(maxVal, 2)) + "  at " + reportTime(s, maxIdx) + "\n"
+			text += "  Mean: " + str(round(mean, 2)) + "\n"
+			text += "  Median: " + str(round(median, 2)) + "\n"
+			text += "  Standard deviation: " + str(round(stdDev, 2)) + "\n"
+			text += "  Range: " + str(round(maxVal - minVal, 2)) + "\n"
+			text += "  First: " + str(round(s.y[0], 2)) + "  at " + reportTime(s, 0) + "\n"
+			text += "  Last: " + str(round(s.y[len(s.y) - 1], 2)) + "  at " + reportTime(s, len(s.y) - 1) + "\n"
+			avg = avgPlot(s)
+			if avg != None:
+				text += "  Average of last 10: " + str(round(avg, 2)) + "\n"
+			else:
+				text += "  Average of last 10: n/a (<10 samples)\n"
+			text += "\n"
+
+	text += "------------------------------------------------------------\n"
+	text += "Satellite Position (X/Y/Z)\n"
+	if satPos.xs != None and len(satPos.xs) > 0 and len(satPos.xs) == len(satPos.ys) and len(satPos.xs) == len(satPos.zs):
+		alts = []
+		for idx in range(len(satPos.xs)):
+			dist = math.sqrt(satPos.xs[idx] * satPos.xs[idx] + satPos.ys[idx] * satPos.ys[idx] + satPos.zs[idx] * satPos.zs[idx])
+			alts.append(dist - R_EARTH)
+		minAlt = alts[0]
+		minIdx = 0
+		maxAlt = alts[0]
+		maxIdx = 0
+		total = 0
+		for idx in range(len(alts)):
+			total += alts[idx]
+			if alts[idx] < minAlt:
+				minAlt = alts[idx]
+				minIdx = idx
+			if alts[idx] > maxAlt:
+				maxAlt = alts[idx]
+				maxIdx = idx
+		meanAlt = total / len(alts)
+		text += "  Samples: " + str(len(alts)) + "\n"
+		text += "  Min altitude: " + str(round(minAlt, 2)) + " m  at " + reportTime(satPos, minIdx) + "\n"
+		text += "  Max altitude: " + str(round(maxAlt, 2)) + " m  at " + reportTime(satPos, maxIdx) + "\n"
+		text += "  Mean altitude: " + str(round(meanAlt, 2)) + " m\n"
+		text += "  First: " + str(round(alts[0], 2)) + " m  at " + reportTime(satPos, 0) + "\n"
+		text += "  Last: " + str(round(alts[len(alts) - 1], 2)) + " m  at " + reportTime(satPos, len(alts) - 1) + "\n"
+	else:
+		text += "  No position data recorded\n"
+	text += "\n"
+
+	filename = "report_" + datetime.now().strftime("%Y%m%d_%H%M%S") + ".txt"
+
+	try:
+		f = open(filename, "w")
+		f.write(text)
+		f.close()
+		newEvent("info", "report generated: " + filename)
+	except:
+		newEvent("error", "failed to write report: " + filename)
 
 # window initialisation
 
@@ -527,7 +642,7 @@ def window():
 	startButton = Button(window, text="START", bg='green', fg="white",command=lambda: start_stop())
 	startButton.grid(row=2, column=0, padx=5, pady=5, sticky=N + S + E + W)
 
-	misc = Button(window, text="--", bg='gray', fg="white",command=lambda: ())
+	misc = Button(window, text="REPORT", bg='firebrick', fg="white", command=generateReport)
 	misc.grid(row=2, column=1, padx=5, pady=5, sticky=N + S + E + W)
 
 	plotButon = Button(window, text="NEXT PLOT", bg='purple', fg="white",command=cycleState)
