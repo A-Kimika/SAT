@@ -10,10 +10,10 @@
 
 El proyecto se compone de una placa arduino conectada a un ordenador todo considerado el satélite y otra placa conectado a otro ordenador que en este caso es considerado base.
 
-La carpeta base contiene todos los scripts utilizados por la base y la placa arduino asociada a esta.
-La carpeta Satélite contiene todo lo relacionado al satélite.
-La carpeta tests incluye los tests de base y de satélite.
-La carpeta assets incluye los imágenes utilizados.
+- La carpeta base contiene todos los scripts utilizados por la base y la placa arduino asociada a esta.
+- La carpeta Satélite contiene todo lo relacionado al satélite.
+- La carpeta tests incluye los tests de base y de satélite.
+- La carpeta assets incluye los imágenes utilizados.
 
 ## DISTRIBUCIÓN
 
@@ -29,10 +29,12 @@ Las funciones disponibles son las siguientes:
 
 ## INTERFAZ
 
-La interfaz consiste de una lista de:
+![](./assets/demo.png)
+
+La interfaz consiste de:
 - Gráficos de temperatura, humedad, distancia y sus valores medios 
 - Una visualización de la posición del satélite en orbita 
-- Los controles y una linea para ejecutar comandos con la lista de comandos disponibles 
+- Los controles y una linea para ejecutar comandos 
 - Una lista de eventos
 
 Se puede cambiar la gráfica actual, empezar y parar el envió da datos, cambiar donde se calculan los valores medios y crear un resumen de los datos capturados mediante los cuatro botones de control.
