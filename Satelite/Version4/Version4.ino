@@ -417,7 +417,7 @@ void RecibirMensaje()
 // Envía las estadísticas de la comunicación cuando las solicite la base con SSE.
 void EnviarEstadisticas()
 {
-  String estadisticas = String("TV:") + String(TramasValidas);
+  String estadisticas = String("V:") + String(TramasValidas);
   estadisticas += String(";EC:") + String(ErroresChecksum);
   estadisticas += String(";ET:") + String(ErroresTrama);
   estadisticas += String(";EB:") + String(ErroresBuffer);
