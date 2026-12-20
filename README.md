@@ -147,14 +147,14 @@ El satélite envía primero el checksum y posteriormente el mensaje.
 Ejemplo:
 
 ```
-{C:93}
+{C:131}
 {T:25.00}
 ```
 
 También se pueden recibir comandos con checksum:
 
 ```
-{SST:1;C:43}
+{SST:1;C:101}
 ```
 
 El checksum de recepción puede configurarse como obligatorio mediante la variable ChecksumObligatorio. Si está desactivada, se aceptan mensajes sin checksum, pero si contienen uno, siempre se comprueba.
@@ -174,12 +174,12 @@ send(SSE:1)
 Ejemplo de respuesta:
 
 ```
-{TV:20;EC:2;ET:1;EB:0;EM:1}
+{V:20;EC:2;ET:1;EB:0;EM:1}
 ```
 
 | Identificador | Descripción |
 | ------ | ------ |
-| TV | Tramas que han superado la validación |
+| V | Tramas que han superado la validación |
 | EC | Errores de checksum |
 | ET | Errores de trama |
 | EB | Desbordamientos del buffer |
