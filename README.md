@@ -8,33 +8,57 @@
 
 ## INTRODUCCIÓN
 
-El proyecto se compone de una placa arduino conectada a un ordenador todo considerado el satlite y otra placa conectado a otro ordenador que en este caso es considerado base.
+El proyecto se compone de una placa arduino conectada a un ordenador todo considerado el satélite y otra placa conectado a otro ordenador que en este caso es considerado base.
 
-La carpeta Base contiene todos los scripts utilizados por la base y la placa arduino asociada a esta.
-La carpeta Satelite contiene todo lo relacionado al satelite.
+La carpeta base contiene todos los scripts utilizados por la base y la placa arduino asociada a esta.
+La carpeta Satélite contiene todo lo relacionado al satélite.
+La carpeta tests incluye los tests de base y de satélite.
+La carpeta assets incluye los imágenes utilizados.
 
 ## DISTRIBUCIÓN
 
-El satelite se encarga de contener los datos de sensores y mediante el lenguaje C en arduino se los envia por conexión LoRa a la otra placa, la base. La base se encarga de almacenar los datos e interpretarlos para hacer una gráfica, para ello, utiliza arduino para recibir la transmisión y recepción y una vez recolecta los datos, los envia a un código hecho con el lenguaje Python que hace toda la interpretación lógica de los datos.
+El satélite se encarga de contener los datos de sensores y mediante el lenguaje C en arduino se los envía por conexión LoRa a la otra placa, la base. La base se encarga de almacenar los datos e interpretarlos para hacer una gráfica, para ello, utiliza arduino para recibir la transmisión y recepción y una vez recolecta los datos, los envía a un código hecho con el lenguaje Python que hace toda la interpretación lógica de los datos.
 
 ## FUNCIONES
 
-Las funciones disponibles son las siguientes:
+Las funciones disponibles son las siguientes: 
 - Captura y transmisión de datos de temperatura, humedad, distancia y posición 
-- Control de dirección del sensor de distancia
-- Alarma de temperatura mayor que un valor determinado
+- Un resumen de los datos capturados con un análisis detallado 
+- Control de dirección del sensor de distancia 
+- Alarma de temperatura mayor que un valor determinado 
 
 ## INTERFAZ
 
-La interfaz contiene una lista de gráficas, la visualización de la orbita, la lista de eventos y comandos disponibles.
+La interfaz consiste de una lista de:
+- Gráficos de temperatura, humedad, distancia y sus valores medios 
+- Una visualización de la posición del satélite en orbita 
+- Los controles y una linea para ejecutar comandos con la lista de comandos disponibles 
+- Una lista de eventos
 
-## PROTOCOLO (Acción | Comando | Valores | Descripción)
+Se puede cambiar la gráfica actual, empezar y parar el envió da datos, cambiar donde se calculan los valores medios y crear un resumen de los datos capturados mediante los cuatro botones de control.
+También se puede ejecutar comandos para hacer operaciones avanzadas. 
 
-- Empezar y Parar:	SS	| 1 o 0	| Si es 1 la transmisión continuará, si es 0 se detendrá	
-- Cambiar velocidad de Transmisión:	V |	x (segundos)	| La diferencia de tiempo entre mensaje y mensaje variará	
-- Cambiar orientación del satélite:	O	| 0-180º	| Cambiar la orientación del satelite	
-- Cambiar frecuencia de Transmisión:	B	| x (baudios)	| Cambia la frecuencia en Baudios a la que se efectua la transmisión de datos	
-- Calcular Temperatura Media:	CTM	| 1 o 0	| Si es un 1 el satelite se encargará de calcular la temperatura media, si es 0 no	
+### COMANDOS 
+
+| Comando | Argumentos | Descripción | Ejemplo |
+| ------ | ------ | ------ | ------ |
+| setPeriod() | numero real (segundos) | cambiar el periodo de transmisión | setPeriod(0.5) |
+| setAlarm() | numero real (grado de Celsius) | encender una alarma cuando el medio de los 3 valores de temperatura anteriores supera el numero introducido | setAlarm(45) |
+| setAngle() | numero entero entre 0 y 180 | cambiar la orientación del sensor de distancia al angulo introducido | setAngle(90) |
+| scan() | texto ('on' / 'off') | empezar o parar el giro automático del sensor de distancia | scan(on) |
+| log() | texto | crear una anotación el el registro de eventos | log(hay problema con el sensor de distancia) |
+| send() | mensaje de protocolo | enviar un mensaje directamente al satellite | send(SSD:1) |
+| addFilter() | clave | filtrar los eventos por palabra introducida (una llamada repetida resulta en el filtro (1r clave && 2n clave && ...) ) | addFilter(note) |
+| clrFilter() | - | borrar todos los filtros | clrFilter() | 
+
+## PROTOCOLO 
+| Acción | Comando | Valores | Descripción |
+| ------ | ------ | ------ | ------ |
+| Empezar y Parar |	SS	| 1 o 0	| Si es 1 la transmisión continuará, si es 0 se detendrá	|
+| Cambiar velocidad de Transmisión |	V |	x (segundos)	| La diferencia de tiempo entre mensaje y mensaje variará |	
+| Cambiar orientación del satélite |	O	| 0-180º	| Cambiar la orientación del satélite	|
+| Cambiar frecuencia de Transmisión |	B	| x (baudios)	| Cambia la frecuencia en Baudios a la que se efectúa la transmisión de datos	|
+| Calcular Temperatura Media |	CTM	| 1 o 0	| Si es un 1 el satélite se encargará de calcular la temperatura media, si es 0 no	|
 
 ## USO
 
