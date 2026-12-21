@@ -61,6 +61,8 @@ También se puede ejecutar comandos para hacer operaciones avanzadas.
 | send() | mensaje de protocolo | enviar un mensaje directamente al satellite | send(SSD:1) |
 | addFilter() | clave | filtrar los eventos por palabra introducida (una llamada repetida resulta en el filtro (1r clave && 2n clave && ...) ) | addFilter(note) |
 | clrFilter() | - | borrar todos los filtros | clrFilter() |
+| setFan() | texto ('on' / 'off' / 'auto') | Poner rl ventilador en modo de apagado manual, encendido manual o control automático | setFan(auto) |
+| getStats() | - | Pedir las estadísticas de comunicación | getStats() |
 
 ## PROTOCOLO
 
