@@ -268,12 +268,14 @@ def cycleState():
 
 def start_stop():
 	global conState
+	global satteliteWaiting
 	if not conState:
 		newEvent("info" , "start data transmission")
 		send("SS:1", True)
 	else:
 		newEvent("info" , "stop data transmission")
 		send("SS:0", True)
+	satteliteWaiting = False
 	conState = not conState	
 
 # display the orbit in 3D around the earth
@@ -391,7 +393,7 @@ def plot(args):
 			a = math.radians(currentAngle)
 			args.radarDot.set_data([r * math.cos(a)], [r * math.sin(a)])
 			if currentState.times and len(currentState.times) > 0:
-				args.ax.set_title(currentState.title + " - " + str(round(r, 2)) + " at " + str(currentAngle) + "° - last: " + currentState.times[-1].strftime("%d/%m/%Y, %H:%M:%S"))
+				args.ax.set_title(currentState.title + " - " + str(round(r, 2)) + " at " + str(currentAngle) + "° \nlast: " + currentState.times[-1].strftime("%d/%m/%Y, %H:%M:%S"))
 			else:
 				args.ax.set_title(currentState.title + " - " + str(round(r, 2)) + " at " + str(currentAngle) + "°")
 		else:
@@ -475,12 +477,8 @@ def loop(win, A, B, C, log_frame, firstTime):
 		A.configure(text="STOP", bg='red')
 
 	if receiverReady and not satteliteWaiting:
-		A.configure(state=NORMAL)
-		B.configure(state=NORMAL)
 		C.configure(state=NORMAL)
 	else:
-		A.configure(state=DISABLED)
-		B.configure(state=DISABLED)
 		C.configure(state=DISABLED)
 		
 	if filterRev != shownRev:
@@ -537,7 +535,7 @@ def command(cmd):
 		newEvent("note" , cmd.removeprefix("log").strip("()"))
 
 	if cmd.startswith("send"):
-		send(cmd.removeprefix("send").strip("()"), True)
+		send(cmd.removeprefix("send").strip("()"), False)
 	
 	if cmd.startswith("addFilter"):
 		addFilter(cmd.removeprefix("addFilter").strip("()"))
@@ -552,14 +550,17 @@ def command(cmd):
 def send(msg, wait):
 	global satteliteWaiting
 	global receiverConnected
-	print("OUT:", msg)
 	if not receiverConnected:
 		newEvent("error", "tried sending with no receiver connected")
+	elif satteliteWaiting and wait:
+		newEvent("error", "could not send " + msg + ", satellite not ready")
+		satteliteWaiting = False
 	else:
-		msg = "{" + msg + ";C:" + str(checksum(msg)) + "}" + ";"
+		msg = "{" + msg + "|C:" + str(checksum(msg)) + "}" + ";"
 
 		if wait:
 			satteliteWaiting = wait
+		print("OUT:", msg)
 		mySerial.write(msg.encode('utf-8'))
 
 # functions to generate a report on the data collected so-far
@@ -905,7 +906,7 @@ errorTimer = 0
 applicationRunning = True
 receiverConnected = False
 receiverReady = False
-satteliteConnected = False
+satteliteConnected = True
 satteliteWaiting = False
 satteliteError = False
 csError = False
@@ -914,7 +915,7 @@ armState = False
 lastCS = None
 mySerial = None
 
-sendPeriod = 2
+sendPeriod = 10
 sendingIndex = 0
 sendingState = ["SST:1", "SSH:1", "SSD:1", "SSP:1"]
 
@@ -982,7 +983,7 @@ currentState = stateTMP
 # main communication loop
 
 while applicationRunning:
-	if responseTimer >= 5:
+	if responseTimer >= 15:
 		if satteliteConnected:
 			newEvent("info" , "satellite connection lost")
 		satteliteConnected = False
