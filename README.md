@@ -56,12 +56,12 @@ También se puede ejecutar comandos para hacer operaciones avanzadas.
 | setPeriod() | numero real (segundos) | cambiar el periodo de transmisión | setPeriod(0.5) |
 | setAlarm() | numero real (grado de Celsius) | encender una alarma cuando los 3 últimos valores de temperatura media superan el numero introducido | setAlarm(45) |
 | setAngle() | numero entre 0 y 360 | cambiar la orientación del sensor de distancia al angulo introducido | setAngle(90) |
-| scan() | texto ('on' / 'off') | empezar o parar el giro automático del sensor de distancia | scan(on) |
+| scan() | 'on' / 'off' | empezar o parar el giro automático del sensor de distancia | scan(on) |
 | log() | texto | crear una anotación el el registro de eventos | log(hay problema con el sensor de distancia) |
 | send() | mensaje de protocolo | enviar un mensaje directamente al satellite | send(SSD:1) |
 | addFilter() | clave | filtrar los eventos por palabra introducida (una llamada repetida resulta en el filtro (1r clave && 2n clave && ...) ) | addFilter(note) |
 | clrFilter() | - | borrar todos los filtros | clrFilter() |
-| setFan() | texto ('on' / 'off' / 'auto') | encender / apagar el ventilador o usar control automático | setFan(auto) |
+| setFan() | 'on' / 'off' / 'auto' | encender / apagar el ventilador o usar control automático | setFan(auto) |
 | getStats() | - | pedir las estadísticas de comunicación | getStats() |
 
 ## PROTOCOLO
