@@ -26,9 +26,9 @@ void loop() {
     };
 
     for(int i = 0; i < count; i++) {
-      if(buf[i] == "{ARM:1}") {
+      if(buf[i] == "{ARM:1;C:75}") {
           digitalWrite(13, HIGH);
-      } else if(buf[i] == "{ARM:0}") {
+      } else if(buf[i] == "{ARM:0;C:74}") {
           digitalWrite(13, LOW);
       } else {
         if(buf[i] != "") {
