@@ -1141,9 +1141,12 @@ while applicationRunning:
 			c3 = stateAVGTMP.y[ATlen - 3] > tmpAlarm
 			if(c1 and c2 and c3):
 				newEvent("warning" , "average temperature reached: " + str(tmpAlarm))
+				send("FAN:1", True)
 				alarmOn = True
 			else:
 				alarmOn = False
+				send("FAN:0", True)
+				send("FAN:2", True)
 		alarmTimer = 0
 
 		allOK = satteliteConnected
