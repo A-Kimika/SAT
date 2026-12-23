@@ -317,7 +317,7 @@ Es posible que sera necesario cambiar el port de comunicación:
 device = '/dev/ttyACM0'
 ```
 
-El port actual se puede ver en la implicación Arduino IDE
+El port actual se puede ver en la aplicación Arduino IDE
 
 Por defecto, el archivo con la lista de eventos se guarda en la directoria de trabajo actual, para cambiar-lo, hay que editar la linea:
 
