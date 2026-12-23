@@ -14,11 +14,16 @@ from PIL import Image
 # window and plot data
 
 class plotArgs:
-	fig 	= 	None
-	win	=	None
-	ax	=	None
-	line	=	None
-	canvas	=	None
+	fig		=	None
+	win		=	None
+	ax		=	None
+	line		=	None
+	canvas		=	None
+	radarRings	=	None
+	radarSpokes	=	None
+	radarDot	=	None
+	radarLabels	=	None
+	radarHistory	=	None
 
 class state:
 	title	=	"default"
@@ -27,6 +32,7 @@ class state:
 	ylimit	=	0
 	xlimit	=	0
 	times	=	None
+	angles	=	None
 
 class v3:
 	xs	=	None
@@ -76,6 +82,16 @@ satPos.zs = []
 satPos.times = []
 
 orbitDrawn = 0
+
+currentAngle = 0
+
+statPasses = 0
+statHashErrors = 0
+statParseErrors = 0
+statBufferErrors = 0
+statCommandErrors = 0
+
+statResult = False
 
 # checksum calculation
 
@@ -252,12 +268,14 @@ def cycleState():
 
 def start_stop():
 	global conState
+	global satteliteWaiting
 	if not conState:
 		newEvent("info" , "start data transmission")
 		send("SS:1", True)
 	else:
 		newEvent("info" , "stop data transmission")
 		send("SS:0", True)
+	satteliteWaiting = False
 	conState = not conState	
 
 # display the orbit in 3D around the earth
@@ -305,9 +323,96 @@ def orbitPlot(args, orbit_plot, orbit_hidden_plot, last_point_plot):
 def plot(args):
 	global currentState
 	global colour
+	global currentAngle
+
+	args.ax.patch.set_facecolor(colour)
+
+	if currentState.title == "Distance":
+		maxR = currentState.ylimit[1]
+		if maxR == 0:
+			maxR = 200
+
+		args.ax.grid(False)
+		args.ax.set_aspect('equal', adjustable='box')
+		args.ax.set_xlim(-maxR, maxR)
+		args.ax.set_ylim(-maxR, maxR)
+		args.ax.set_xticks([])
+		args.ax.set_yticks([])
+
+		ring_x = []
+		ring_y = []
+		for ring in range(1, 11):
+			radius = maxR * ring / 10
+			for deg in range(0, 361, 3):
+				a = math.radians(deg)
+				ring_x.append(radius * math.cos(a))
+				ring_y.append(radius * math.sin(a))
+			ring_x.append(np.nan)
+			ring_y.append(np.nan)
+		args.radarRings.set_data(ring_x, ring_y)
+
+		spoke_x = []
+		spoke_y = []
+		for deg in range(0, 360, 30):
+			a = math.radians(deg)
+			spoke_x.append(0)
+			spoke_y.append(0)
+			spoke_x.append(maxR * math.cos(a))
+			spoke_y.append(maxR * math.sin(a))
+			spoke_x.append(np.nan)
+			spoke_y.append(np.nan)
+		args.radarSpokes.set_data(spoke_x, spoke_y)
+
+		for idx in range(10):
+			radius = maxR * (idx + 1) / 10
+			args.radarLabels[idx].set_text(str(int(round(radius))))
+			args.radarLabels[idx].set_position((0, radius - 7))
+			args.radarLabels[idx].set_visible(True)
+
+		radar = {}
+		if currentState.angles != None:
+			for idx in range(len(currentState.y)):
+				if len(currentState.angles) > idx:
+					radar[round(currentState.angles[idx], 2)] = currentState.y[idx]
+
+		hist_x = []
+		hist_y = []
+		for ang in radar:
+			r = radar[ang]
+			if r > maxR:
+				r = maxR
+			hist_x.append(r * math.cos(math.radians(ang)))
+			hist_y.append(r * math.sin(math.radians(ang)))
+		args.radarHistory.set_data(hist_x, hist_y)
+
+		args.line.set_data([], [])
+		if len(currentState.y) >= 1:
+			r = currentState.y[len(currentState.y) - 1]
+			if r > maxR:
+				r = maxR
+			a = math.radians(currentAngle)
+			args.radarDot.set_data([r * math.cos(a)], [r * math.sin(a)])
+			if currentState.times and len(currentState.times) > 0:
+				args.ax.set_title(currentState.title + " - " + str(round(r, 2)) + " at " + str(currentAngle) + "° \nlast: " + currentState.times[-1].strftime("%d/%m/%Y, %H:%M:%S"))
+			else:
+				args.ax.set_title(currentState.title + " - " + str(round(r, 2)) + " at " + str(currentAngle) + "°")
+		else:
+			args.radarDot.set_data([], [])
+			args.ax.set_title(currentState.title)
+
+		args.canvas.draw_idle()
+		args.win.after(50, lambda: plot(args))
+		return
 
 	args.ax.grid(True)
-	args.ax.patch.set_facecolor(colour)
+	args.radarRings.set_data([], [])
+	args.radarSpokes.set_data([], [])
+	args.radarHistory.set_data([], [])
+	args.radarDot.set_data([], [])
+	if getattr(args, "radarLabels", None) != None:
+		for label in args.radarLabels:
+			label.set_visible(False)
+	args.ax.set_aspect('auto')
 
 	if (len(currentState.x) >= 1) and (len(currentState.y) >= 1):
 		n = currentState.x[len(currentState.x)-1]
@@ -336,7 +441,7 @@ def plot(args):
 		args.line.set_data(x, y)
 
 	args.canvas.draw_idle()
-	args.win.after(50, lambda: plot(args))	
+	args.win.after(50, lambda: plot(args))
 
 # main window loop
 # accepts the UI elements that need updating
@@ -372,12 +477,8 @@ def loop(win, A, B, C, log_frame, firstTime):
 		A.configure(text="STOP", bg='red')
 
 	if receiverReady and not satteliteWaiting:
-		A.configure(state=NORMAL)
-		B.configure(state=NORMAL)
 		C.configure(state=NORMAL)
 	else:
-		A.configure(state=DISABLED)
-		B.configure(state=DISABLED)
 		C.configure(state=DISABLED)
 		
 	if filterRev != shownRev:
@@ -414,12 +515,27 @@ def command(cmd):
 
 	if cmd.startswith("setAlarm"):
 		tmpAlarm = float(cmd.removeprefix("setAlarm").strip("()"))
+		
+	if cmd.startswith("getStats"):
+		send("SSE:1", True)
+	
+	if cmd.startswith("setFan"):
+		st = cmd.removeprefix("setFan").strip("()")
+		match st:
+			case "on":
+				send("FAN:1", True)
+			case "off":
+				send("FAN:0", True)
+			case "auto":
+				send("FAN:2", True)
+			case _:
+				newEvent("error" , "bad argument: '" + st + "'")
 
 	if cmd.startswith("log"):
 		newEvent("note" , cmd.removeprefix("log").strip("()"))
 
 	if cmd.startswith("send"):
-		send(cmd.removeprefix("send").strip("()"), True)
+		send(cmd.removeprefix("send").strip("()"), False)
 	
 	if cmd.startswith("addFilter"):
 		addFilter(cmd.removeprefix("addFilter").strip("()"))
@@ -434,14 +550,17 @@ def command(cmd):
 def send(msg, wait):
 	global satteliteWaiting
 	global receiverConnected
-	print("OUT:", msg)
 	if not receiverConnected:
 		newEvent("error", "tried sending with no receiver connected")
+	elif satteliteWaiting and wait:
+		newEvent("error", "could not send " + msg + ", satellite not ready")
+		satteliteWaiting = False
 	else:
-		msg = "{" + msg + "}" + ";"
+		msg = "{" + msg + "|C:" + str(checksum(msg)) + "}" + ";"
 
 		if wait:
 			satteliteWaiting = wait
+		print("OUT:", msg)
 		mySerial.write(msg.encode('utf-8'))
 
 # functions to generate a report on the data collected so-far
@@ -588,7 +707,6 @@ def window():
 	window.columnconfigure(1, weight=1,  minsize = 200)
 	window.columnconfigure(2, weight=1,  minsize = 200)
 	window.columnconfigure(3, weight=1,  minsize = 600)
-	window.columnconfigure(4, weight=1,  minsize = 100)
 
 	log_frame = Text(window, wrap=WORD)
 	log_frame.grid(row=1, rowspan=3, column=3, padx=0, pady=0, sticky=N + W + E + S)
@@ -611,31 +729,42 @@ def window():
 	command_frame.rowconfigure(4, weight=1)
 	command_frame.rowconfigure(5, weight=1)
 	command_frame.rowconfigure(6, weight=1)
-	command_frame.rowconfigure(7, weight=1)\
+	command_frame.rowconfigure(7, weight=1)
+	command_frame.rowconfigure(8, weight=1)
+	command_frame.rowconfigure(9, weight=1)
 
-	command_1 = Label(command_frame, text = "setPeriod('s')", font=("Courier", 12))
+	font = "Courier"
+	fontSZ = 10
+
+	command_1 = Label(command_frame, text = "setPeriod('s')", font=(font, fontSZ))
 	command_1.grid(row=0, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_2 = Label(command_frame, text = "setAlarm('C°')", font=("Courier", 12))
+	command_2 = Label(command_frame, text = "setAlarm('C°')", font=(font, fontSZ))
 	command_2.grid(row=1, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_3 = Label(command_frame, text = "setAngle('0-180°')", font=("Courier", 12))
+	command_3 = Label(command_frame, text = "setAngle('0-360°')", font=(font, fontSZ))
 	command_3.grid(row=2, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_4 = Label(command_frame, text = "scan('on/off')", font=("Courier", 12))
+	command_4 = Label(command_frame, text = "scan('on/off')", font=(font, fontSZ))
 	command_4.grid(row=3, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_5 = Label(command_frame, text = "log('text')", font=("Courier", 12))
+	command_5 = Label(command_frame, text = "log('text')", font=(font, fontSZ))
 	command_5.grid(row=4, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_6 = Label(command_frame, text = "send('cmd')", font=("Courier", 12))
+	command_6 = Label(command_frame, text = "send('cmd')", font=(font, fontSZ))
 	command_6.grid(row=5, column=1, padx=1, pady=1, sticky=N + W)
 
-	command_7 = Label(command_frame, text = "addFilter('key')", font=("Courier", 12))
+	command_7 = Label(command_frame, text = "addFilter('key')", font=(font, fontSZ))
 	command_7.grid(row=6, column=1, padx=1, pady=1, sticky=N + W)
 	
-	command_8 = Label(command_frame, text = "clrFilter()", font=("Courier", 12))
+	command_8 = Label(command_frame, text = "clrFilter()", font=(font, fontSZ))
 	command_8.grid(row=7, column=1, padx=1, pady=1, sticky=N + W)
+	
+	command_8 = Label(command_frame, text = "setFan('on/off/auto')", font=(font, fontSZ))
+	command_8.grid(row=8, column=1, padx=1, pady=1, sticky=N + W)
+	
+	command_8 = Label(command_frame, text = "getStats()", font=(font, fontSZ))
+	command_8.grid(row=9, column=1, padx=1, pady=1, sticky=N + W)
 
 	# Control
 
@@ -664,7 +793,12 @@ def window():
 
 	
 	plotFig, plotAx = plt.subplots()
-	plotLine,   = plotAx.plot([], [])
+	plotLine, = plotAx.plot([], [], color="blue")
+	radarRings, = plotAx.plot([], [], 'k-', linewidth=1)
+	radarSpokes, = plotAx.plot([], [], color='gray', linewidth=1, alpha=0.6)
+	radarHistory, = plotAx.plot([], [], linestyle='', marker='o', color='red', alpha=0.3, markersize=6)
+	radarDot, = plotAx.plot([], [], linestyle='', marker='o', color='red', alpha=1.0, markersize=10)
+
 
 	plotCanvas = FigureCanvasTkAgg(plotFig, master=plot_picture_frame)
 	plotCanvas.draw()
@@ -678,7 +812,18 @@ def window():
 	pArgs.ax = plotAx
 	pArgs.line = plotLine
 	pArgs.canvas = plotCanvas
+	
 
+	pArgs.radarRings = radarRings
+	pArgs.radarSpokes = radarSpokes
+	pArgs.radarHistory = radarHistory
+	pArgs.radarDot = radarDot
+	
+	radarLabels = []
+	for i in range(10):
+		radarLabels.append(plotAx.text(0, 0, "", fontsize=7, ha='center', va='center', bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.8)))
+	pArgs.radarLabels = radarLabels
+	
 	# Orbit Plot
 
 	orbit_picture_frame = LabelFrame(window, text = 'orbit')
@@ -726,7 +871,6 @@ def window():
 	for line in (orbit_plot, orbit_hidden_plot, last_point_plot):
 		line.set_data_3d(np.array([], dtype=float), np.array([], dtype=float), np.array([], dtype=float))
 
-
 	# loops
 
 	loop(window, startButton, misc, AVG_Button, log_frame, True)
@@ -762,7 +906,7 @@ errorTimer = 0
 applicationRunning = True
 receiverConnected = False
 receiverReady = False
-satteliteConnected = False
+satteliteConnected = True
 satteliteWaiting = False
 satteliteError = False
 csError = False
@@ -771,7 +915,7 @@ armState = False
 lastCS = None
 mySerial = None
 
-sendPeriod = 2
+sendPeriod = 10
 sendingIndex = 0
 sendingState = ["SST:1", "SSH:1", "SSD:1", "SSP:1"]
 
@@ -825,14 +969,7 @@ stateDistance.x = []
 stateDistance.ylimit = [0, 200]
 stateDistance.xlimit = 0
 stateDistance.times = []
-
-stateAVGDistance = state()
-stateAVGDistance.title = "Average Distance"
-stateAVGDistance.y = []
-stateAVGDistance.x = []
-stateAVGDistance.ylimit = [0, 200]
-stateAVGDistance.xlimit = 0
-stateAVGDistance.times = []
+stateDistance.angles = []
 
 states.append(stateTMP)
 states.append(stateHUM)
@@ -840,14 +977,13 @@ states.append(stateDistance)
 
 states.append(stateAVGTMP)
 states.append(stateAVGHUM)
-states.append(stateAVGDistance)
 
 currentState = stateTMP
 
 # main communication loop
 
 while applicationRunning:
-	if responseTimer >= 5:
+	if responseTimer >= 15:
 		if satteliteConnected:
 			newEvent("info" , "satellite connection lost")
 		satteliteConnected = False
@@ -958,12 +1094,23 @@ while applicationRunning:
 									stateDistance.x.append(j)
 									stateDistance.y.append(D)
 									stateDistance.times.append(now)
-									if avgCalculation == "local":
-										avg = avgPlot(stateDistance)
-										if (avg is not None):
-											stateAVGDistance.x.append(len(stateAVGDistance.x))
-											stateAVGDistance.y.append(avg)
-											stateAVGDistance.times.append(now)
+								case "O":
+									currentAngle = float(entry.removeprefix("O:"))
+									stateDistance.angles.append(currentAngle)
+								case "V":
+									statPasses = int(entry.removeprefix("V:"))
+									statResult = True
+								case "E":
+									match entry[1]:
+										case "C":
+											statHashErrors = int(entry.removeprefix("EC:"))
+										case "T":
+											statParseErrors = int(entry.removeprefix("ET:"))
+										case "B":
+											statBufferErrors = int(entry.removeprefix("EB:"))
+										case "M":
+											statCommandErrors = int(entry.removeprefix("EM:"))
+
 								case "X":
 									X = float(entry.removeprefix("X:"))
 									satPos.xs.append(X)
@@ -977,6 +1124,16 @@ while applicationRunning:
 		except:
 			newEvent("error" , "could not decode input")
 
+	if statResult:
+		statResult = False
+		evStr = "Statistics:"
+		evStr = evStr + "\n    Passed:            " + str(statPasses) 
+		evStr = evStr + "\n    Hash mismatches:   " + str(statHashErrors)
+		evStr = evStr + "\n    Parse errors:      " + str(statParseErrors)
+		evStr = evStr + "\n    Buffer overflows:  " + str(statBufferErrors)
+		evStr = evStr + "\n    Invalid commands:  " + str(statCommandErrors) 
+		newEvent("info", evStr)
+
 	if alarmTimer >= 1:
 		ATlen = len(stateAVGTMP.y)
 		if(ATlen >= 3):
@@ -985,9 +1142,12 @@ while applicationRunning:
 			c3 = stateAVGTMP.y[ATlen - 3] > tmpAlarm
 			if(c1 and c2 and c3):
 				newEvent("warning" , "average temperature reached: " + str(tmpAlarm))
+				send("FAN:1", True)
 				alarmOn = True
 			else:
 				alarmOn = False
+				send("FAN:0", True)
+				send("FAN:2", True)
 		alarmTimer = 0
 
 		allOK = satteliteConnected

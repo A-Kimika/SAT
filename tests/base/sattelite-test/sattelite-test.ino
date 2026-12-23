@@ -13,6 +13,7 @@ float i = 0;
 bool sendAvg = false;
 bool dataOn = false;
 bool scanOn = true;
+bool fanAuto = false;
 
 int period = 1000;
 double inclination = 51.6;
@@ -22,6 +23,12 @@ const int HEARTBEAT = 2000;
 
 double real_orbital_period;
 double r;
+
+int statPasses = 0;
+int statHashErrors = 0;
+int statParseErrors = 0;
+int statBufferErrors = 0;
+int statCommandErrors = 0;
 
 int checksum(String s) {
   int cs = 0;
@@ -44,8 +51,12 @@ void sendWithChecksum(String s) {
 void setup() {
   Serial.begin(9600);
   Serial.setTimeout(10);
+  pinMode(11, OUTPUT);
   pinMode(12, OUTPUT);
   pinMode(13, OUTPUT);
+  digitalWrite(11, LOW);
+  digitalWrite(12, LOW);
+  digitalWrite(13, LOW);
 
   r = R_EARTH + ALTITUDE;
   real_orbital_period = 2 * PI * sqrt(pow(r, 3) / (G * M));
@@ -62,6 +73,11 @@ void loop() {
     lastK = millis();
   }
 
+  if (fanAuto) {
+    float temp = cos(i) * 25 + 25;
+    digitalWrite(11, temp > 35 ? HIGH : LOW);
+  }
+
   String cmd = Serial.readString();
 
   if (cmd != "") {
@@ -72,72 +88,156 @@ void loop() {
     String buf[10];
     int index = 0;
     int count = 0;
+    bool overflow = false;
 
-    while(index < cmd.length() - 1) {
-        int newIndex = cmd.indexOf(';', index);
+    while (index <= (int)cmd.length()) {
+      int newIndex = cmd.indexOf(';', index);
+      if (newIndex == -1) newIndex = cmd.length();
+      if (count < 10) {
         buf[count] = cmd.substring(index, newIndex);
-        index = newIndex + 1;
-        count++;
-    };
+      } else {
+        overflow = true;
+      }
+      index = newIndex + 1;
+      count++;
+      if (newIndex == (int)cmd.length()) break;
+    }
+    if (overflow) statBufferErrors++;
 
-    for (int x = 0; x < count; x++) {
-      if (buf[x] == "SS:1") {
-        dataOn = true;
-        digitalWrite(12, HIGH);
-        sendWithChecksum("R");
-      } else if (buf[x] == "SS:0") {
-        dataOn = false;
-        digitalWrite(12, LOW);
-        sendWithChecksum("R");
-      } else if (buf[x] == "CTM:1") {
-        sendAvg = true;
-        sendWithChecksum("R");
-      } else if (buf[x] == "CTM:0") {
-        sendAvg = false;
-        sendWithChecksum("R");
-      } else if (buf[x] == "ARM:1") {
-        digitalWrite(13, HIGH);
-        sendWithChecksum("R");
-      } else if (buf[x] == "ARM:0") {
-        digitalWrite(13, LOW);
-        sendWithChecksum("R");
-      } else if (buf[x] == "SST:1") {
-          sendWithChecksum("T:" + String(cos(i) * 25 + 25, 2));
-          if (sendAvg) sendWithChecksum("MT:25");
-        sendWithChecksum("R");
-      } else if (buf[x] == "SST:0") {
-        sendWithChecksum("R");
-      } else if (buf[x] == "SSH:1") {
-          sendWithChecksum("H:" + String(sin(i) * 50 + 50, 2));
-          if (sendAvg) sendWithChecksum("MH:50");
-        sendWithChecksum("R");
-      } else if (buf[x] == "SSH:0") {
-        sendWithChecksum("R");
-      } else if (buf[x] == "SSD:1") {
-          sendWithChecksum("D:" + String(tan(i) + 50, 2));
-        sendWithChecksum("R");
-      } else if (buf[x] == "SSD:0") {
-        sendWithChecksum("R");
-      } else if (buf[x] == "SSP:1") {
-          simulate_orbit(millis(), inclination, 1);
-        sendWithChecksum("R");
-      } else if (buf[x] == "SSP:0") {
-        sendWithChecksum("R");
-      } else if (buf[x].startsWith("V:")) {
-        period = buf[x].substring(2).toInt() * 1000;
-        if (period == 0) period = 1000;
-        sendWithChecksum("R");
-      } else if (buf[x] == "SCAN:on") {
-        scanOn = true;
-        sendWithChecksum("R");
-      } else if (buf[x] == "SCAN:off") {
-        scanOn = false;
-        sendWithChecksum("R");
-      } else if (buf[x].startsWith("O:")) {
-        inclination = buf[x].substring(2).toFloat();
-        sendWithChecksum("R");
+    int receivedCS = -1;
+    String payload = "";
+    for (int x = 0; x < count && x < 10; x++) {
+      if (buf[x].startsWith("C:")) {
+        receivedCS = buf[x].substring(2).toInt();
       } else if (buf[x] != "") {
-        sendWithChecksum("ERROR");
+        if (payload != "") payload += ";";
+        payload += buf[x];
+      }
+    }
+
+    bool ok = true;
+    if (receivedCS != -1 && checksum(payload) != receivedCS) {
+      statHashErrors++;
+      sendWithChecksum("ERROR");
+      ok = false;
+    }
+
+    if (ok) {
+      for (int x = 0; x < count && x < 10; x++) {
+        if (buf[x].startsWith("C:") || buf[x] == "") continue;
+
+        if (buf[x] == "SS:1") {
+          dataOn = true;
+          digitalWrite(12, HIGH);
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SS:0") {
+          dataOn = false;
+          digitalWrite(12, LOW);
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "CTM:1") {
+          sendAvg = true;
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "CTM:0") {
+          sendAvg = false;
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "ARM:1") {
+          digitalWrite(13, HIGH);
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "ARM:0") {
+          digitalWrite(13, LOW);
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SST:1") {
+          if (scanOn) {
+            sendWithChecksum("T:" + String(cos(i) * 25 + 25, 2));
+            if (sendAvg) sendWithChecksum("MT:25");
+          }
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SST:0") {
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SSH:1") {
+          if (scanOn) {
+            sendWithChecksum("H:" + String(sin(i) * 50 + 50, 2));
+            if (sendAvg) sendWithChecksum("MH:50");
+          }
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SSH:0") {
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SSD:1") {
+          if (scanOn) {
+            sendWithChecksum("D:" + String(tan(i) + 50, 2) + ";O:" + String(inclination, 2));
+          }
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SSD:0") {
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SSP:1") {
+          if (scanOn) simulate_orbit(millis(), inclination, 1);
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SSP:0") {
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x].startsWith("V:")) {
+          float v = buf[x].substring(2).toFloat();
+          if (v <= 0) {
+            statParseErrors++;
+            sendWithChecksum("ERROR");
+          } else {
+            period = v * 1000;
+            statPasses++;
+            sendWithChecksum("R");
+          }
+        } else if (buf[x] == "SCAN:on") {
+          scanOn = true;
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SCAN:off") {
+          scanOn = false;
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x].startsWith("O:")) {
+          float a = buf[x].substring(2).toFloat();
+          if (a < 0 || a > 360) {
+            statParseErrors++;
+            sendWithChecksum("ERROR");
+          } else {
+            inclination = a;
+            statPasses++;
+            sendWithChecksum("R");
+          }
+        } else if (buf[x] == "FAN:1") {
+          fanAuto = false;
+          digitalWrite(11, HIGH);
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "FAN:0") {
+          fanAuto = false;
+          digitalWrite(11, LOW);
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "FAN:2") {
+          fanAuto = true;
+          statPasses++;
+          sendWithChecksum("R");
+        } else if (buf[x] == "SSE:1") {
+          statPasses++;
+          sendWithChecksum("V:" + String(statPasses) + ";EC:" + String(statHashErrors) + ";ET:" + String(statParseErrors) + ";EB:" + String(statBufferErrors) + ";EM:" + String(statCommandErrors));
+          sendWithChecksum("R");
+        } else {
+          statCommandErrors++;
+          sendWithChecksum("ERROR");
+        }
       }
     }
   }
