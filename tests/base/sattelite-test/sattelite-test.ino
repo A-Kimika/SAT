@@ -80,11 +80,12 @@ void loop() {
 
   String cmd = Serial.readString();
 
-  if (cmd != "") {
+if (cmd != "") {
     cmd.replace("{", "");
     cmd.replace("}", "");
     cmd.trim();
-
+    cmd.replace("|", ";");
+    
     String buf[10];
     int index = 0;
     int count = 0;
